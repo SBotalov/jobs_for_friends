@@ -1,0 +1,147 @@
+# Started through ./dev. Passwords and settings come from .env. Only the website is reachable from outside the
+# containers, and only on this machine.
+name: job-aggregator
+
+x-logging: &logging
+  driver: local
+  options: { max-size: 10m, max-file: "5" }
+
+x-app: &app
+  image: job-aggregator
+  pull_policy: never  # built here, by the migrate step
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+  volumes:
+    - appdata:/app/.local  # the latest response of every board, and the place-name cache
+    - ${DATA_DIR:?set it in .env}:/data:ro
+  logging: *logging
+
+x-settings: &settings
+  PG_HOST: postgres
+  PG_PORT: 5432
+  PG_PASSWORD: ${PG_PASSWORD:?run ./dev setup}
+  MEILI_HOST: meilisearch
+  MEILI_PORT: 7700
+  MEILI_KEY: ${MEILI_KEY:?run ./dev setup}
+  DATA_DIR: /data
+  CRAWLER_CONTACT: ${CRAWLER_CONTACT:-}
+  ALLOW_NO_CONTACT: ${ALLOW_NO_CONTACT:-false}
+
+x-ready: &ready
+  postgres: { condition: service_healthy }
+  meilisearch: { condition: service_healthy }
+  migrate: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    image: postgres:16.16
+    restart: unless-stopped
+    command: postgres -c shared_buffers=256MB -c timezone=UTC
+    environment:
+      POSTGRES_USER: jobs
+      POSTGRES_DB: jobs
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?run ./dev setup}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+    shm_size: 256mb
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -U jobs -d jobs
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    logging: *logging
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.60.1
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MEILI_KEY:?run ./dev setup}
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MAX_INDEXING_MEMORY: 1GiB
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: ["meili:/meili_data"]
+    healthcheck:
+      test: curl -fsS http://127.0.0.1:7700/health
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    logging: *logging
+
+  # Runs once at every start, before the website and the crawler: brings the database up to date and prepares the
+  # place names, so that the two don't both do it.
+  migrate:
+    <<: *app
+    build: { context: ., target: app }
+    command: sh -c "alembic upgrade head && python -c 'from app.normalize.gazetteer import gazetteer; gazetteer()'"
+    environment: *settings
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  web:
+    <<: *app
+    restart: unless-stopped
+    command: python -m app.serve
+    environment:
+      <<: *settings
+      SITE_PASSWORD: ${SITE_PASSWORD:-}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+    volumes:
+      - appdata:/app/.local
+      - ${DATA_DIR:?set it in .env}:/data:ro
+      - ./.socket:/socket  # visitors from the internet come in here (gateway.sh)
+    ports: ["127.0.0.1:${WEB_PORT:-8000}:8000"]
+    depends_on: *ready
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      start_interval: 2s
+
+  worker:
+    <<: *app
+    restart: unless-stopped
+    command: python -m app.worker
+    environment:
+      <<: *settings
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      SLACK_FEEDBACK_CHANNEL: ${SLACK_FEEDBACK_CHANNEL:-}
+    depends_on: *ready
+    stop_grace_period: 40s  # it finishes the boards it is checking
+
+  backup:
+    image: postgres:16.16
+    restart: unless-stopped
+    init: true
+    entrypoint: ["sh", "/backup.sh"]
+    environment: { PGHOST: postgres, PGUSER: jobs, PGPASSWORD: "${PG_PASSWORD:?run ./dev setup}" }
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ${BACKUP_DIR:?set it in .env}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+    logging: *logging
+
+  # ./dev test. Uses its own database, search index and cache.
+  test:
+    <<: *app
+    image: job-aggregator-test
+    build: { context: ., target: test }
+    profiles: [test]
+    environment: *settings
+    volumes:
+      - testdata:/app/.local
+      - ${DATA_DIR:?set it in .env}:/data:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+      meilisearch: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  meili:
+  appdata:
+  testdata:

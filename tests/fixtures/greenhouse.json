@@ -1,0 +1,103 @@
+{
+ "jobs": [
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8332467",
+   "education": "education_required",
+   "internal_job_id": 3601697,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "id": 8332467,
+   "updated_at": "2026-11-19T12:12:30-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, AI Sales",
+   "company_name": "Stripe",
+   "first_published": "2026-11-06T10:32:55-05:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8138044",
+   "education": "education_required",
+   "internal_job_id": 3522152,
+   "location": {
+    "name": "San Francisco, CA"
+   },
+   "id": 8138044,
+   "updated_at": "2026-11-19T12:12:23-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, AI Sales",
+   "company_name": "Stripe",
+   "first_published": "2026-09-18T13:27:51-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8274927",
+   "education": "education_required",
+   "internal_job_id": 3580185,
+   "location": {
+    "name": "Chicago, San Francisco, New York "
+   },
+   "id": 8274927,
+   "updated_at": "2026-11-19T13:15:43-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, Amer Platform (Growth Velocity)",
+   "company_name": "Stripe",
+   "first_published": "2026-11-19T13:15:43-05:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8215824",
+   "education": "education_required",
+   "internal_job_id": 3555560,
+   "location": {
+    "name": "SF, NYC, CHI, ATL, SEA"
+   },
+   "id": 8215824,
+   "updated_at": "2026-11-19T12:12:27-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive - Bridge",
+   "company_name": "Stripe",
+   "first_published": "2026-10-15T11:50:50-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8077887",
+   "education": "education_required",
+   "internal_job_id": 3499744,
+   "location": {
+    "name": "SF, NYC, SEA, CHI"
+   },
+   "id": 8077887,
+   "updated_at": "2026-11-19T12:12:22-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, Bridge ",
+   "company_name": "Stripe",
+   "first_published": "2026-07-22T13:15:53-04:00",
+   "language": "en",
+   "application_deadline": null
+  },
+  {
+   "absolute_url": "https://stripe.com/jobs/search?gh_jid=8441541",
+   "education": "education_required",
+   "internal_job_id": 3649366,
+   "location": {
+    "name": "Singapore"
+   },
+   "id": 8441541,
+   "updated_at": "2026-12-09T01:17:58-05:00",
+   "requisition_id": "See Opening ID",
+   "title": "Account Executive, China (Grower)",
+   "company_name": "Stripe",
+   "first_published": "2026-12-06T19:17:18-05:00",
+   "language": "en",
+   "application_deadline": null
+  }
+ ],
+ "meta": {
+  "total": 6
+ }
+}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Companies with open jobs{% endblock %}
+{% block heading %}Companies - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<form class="toolbar" action="/companies" method="get" role="search">
+  <label>Company name <input name="q" type="search" value="{{ q }}" maxlength="100"></label>
+  <button type="submit">Search</button>
+</form>
+<div id="content" class="page">
+  <h2>{{ total|n }} {{ 'company' if total == 1 else 'companies' }} {% if q %}matching “{{ q }}”{% else %}with open jobs{% endif %}</h2>
+  {% if tabs %}
+  <nav class="letters" aria-label="First letter">
+    {% for t in tabs %}<a class="button" href="/companies?letter={{ t }}" {% if t == letter %}aria-current="page"{% endif %}>{{ 'Other' if t == 'other' else t }}</a>{% endfor %}
+  </nav>
+  {% endif %}
+  <div class="panel">
+  {% if companies %}
+  <ul class="company-list">{% for c in companies %}<li><a href="/companies/{{ c.slug }}">{{ c.name }}</a> ({{ c.jobs|n }})</li>{% endfor %}</ul>
+  {% if q and total > companies|length %}<p>These are the first {{ companies|length }}. Type more of the name to see the rest.</p>{% endif %}
+  {% else %}<p>No company found. <a href="/companies">Browse companies by letter</a></p>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

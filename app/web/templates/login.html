@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block nav %}{% endblock %}
+{% block dialog %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block body %}
+<div id="content" class="page">
+  <form class="login" action="/login" method="post">
+    <h2>Welcome</h2>
+    <p>This site is for friends. The password came with your invitation.</p>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required autofocus>
+    {% if error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <p class="actions"><button type="submit">Sign in</button></p>
+  </form>
+</div>
+{% endblock %}

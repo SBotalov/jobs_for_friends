@@ -1,0 +1,50 @@
+[project]
+name = "job-aggregator"
+version = "0.1.0"
+description = "Link-only job search over public ATS job boards (localhost version)"
+requires-python = ">=3.13"
+dependencies = [
+  "alembic>=1.13",
+  "fastapi>=0.115",
+  "httpx[brotli]>=0.27",
+  "jinja2>=3.1",
+  "protego>=0.3",
+  "psycopg[binary,pool]>=3.2",
+  "pydantic-settings>=2.5",
+  "python-multipart>=0.0.12",
+  "sqlalchemy>=2.0",
+  "uvicorn>=0.30",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.7"]
+
+[project.scripts]
+aggctl = "app.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/normalize/*" = ["E501", "SIM905"]  # word lists and patterns read better on one line
+"app/catalog/companies.py" = ["SIM905"]
+"app/cli.py" = ["E501"]  # SQL
+"app/ingestion/*" = ["E501"]
+"app/web/routes.py" = ["E501"]
+"tests/*" = ["E501"]

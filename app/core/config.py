@@ -1,0 +1,59 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+VERSION = "0.1"
+SITE_NAME = "Jobs for friends"  # a working title; the crawler doesn't send it to anyone
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
+
+    pg_host: str = "127.0.0.1"  # compose.yaml sets the hosts and ports inside Docker
+    pg_port: int = 5543
+    pg_password: str = ""
+    pg_database: str = "jobs"
+    meili_host: str = "127.0.0.1"
+    meili_port: int = 7711
+    meili_key: str = ""
+    web_port: int = 8000
+    crawler_contact: str = ""
+    data_dir: Path = ROOT.parent / "job-aggregator-data"
+    jobs_index: str = "jobs"
+
+    # Above this many boards the crawler needs a contact address in its user agent (09 Q1).
+    max_targets_without_contact: int = 100
+    # The owner may decide to go without one. Site owners then can't reach anyone.
+    allow_no_contact: bool = False
+
+    # Feedback goes to this Slack channel. `./dev slack` asks for the token and saves it.
+    slack_bot_token: str = ""
+    slack_feedback_channel: str = ""  # the channel's ID, such as C0123456789
+
+    # Visitors from the internet need this password (app/web/access.py). Without both, the site is only on this machine.
+    site_password: str = ""
+    session_secret: str = ""
+
+    @property
+    def is_public(self) -> bool:
+        return len(self.site_password) >= 12 and len(self.session_secret) >= 32
+
+    @property
+    def dsn(self) -> str:
+        return f"postgresql://jobs:{self.pg_password}@{self.pg_host}:{self.pg_port}/{self.pg_database}"
+
+    @property
+    def meili_url(self) -> str:
+        return f"http://{self.meili_host}:{self.meili_port}"
+
+    @property
+    def user_agent(self) -> str:
+        contact = f" (+{self.crawler_contact})" if self.crawler_contact else ""
+        return f"job-aggregator-dev/{VERSION}{contact}"
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()

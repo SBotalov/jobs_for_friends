@@ -1,0 +1,20 @@
+# Secrets and everything that belongs to one server
+.env*
+!.env.example
+*.local.md
+.socket/
+*.pem
+*.key
+*.dump
+
+# Company lists are CC BY-NC 4.0 and must never be committed.
+data/
+seeds/
+*_companies.json
+
+.venv/
+.local/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

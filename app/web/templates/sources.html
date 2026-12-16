@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Sources and credits{% endblock %}
+{% block heading %}Sources and credits - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="page"><div class="panel prose">
+  <p>Every job comes from a public job board that the employer runs on one of the systems below. We show the facts from the board's job list and link to the original posting. We don't copy job descriptions, and we don't guess facts that aren't stated.</p>
+  <table>
+    <thead><tr><th scope="col">System</th><th scope="col">Companies</th><th scope="col">Open jobs</th></tr></thead>
+    <tbody>{% for s in sources %}<tr><td><a href="{{ s.terms_url }}">{{ s.name }}</a></td><td>{{ s.boards|n }}</td><td>{{ s.jobs|n }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <h2>How often we check</h2>
+  <p>Each board is checked about every {{ hours }} hours. A job that has left its board disappears here at the next check. If a board can't be checked for 22 hours, its jobs are hidden until it can.</p>
+  <h2>Our crawler</h2>
+  <p>It identifies itself as <code>{{ user_agent }}</code>, follows robots.txt, and sends at most one request per second to a site.</p>
+  <h2>Your visit</h2>
+  <p>We count visits, pages, searches and opened jobs, but not who they come from. We don't store IP addresses. One cookie keeps you signed in for 90 days; there are no others.</p>
+  <h2>Credits</h2>
+  <ul>
+    <li>Place names: <a href="https://www.geonames.org/">GeoNames</a>, CC BY 4.0.</li>
+    <li>Exchange rates: European Central Bank.</li>
+    <li>Part of the company list: <a href="https://github.com/Riley-Dorrington/job-board-aggregator">job-board-aggregator</a>, CC BY-NC 4.0, for private use only.</li>
+  </ul>
+</div></div>
+{% endblock %}

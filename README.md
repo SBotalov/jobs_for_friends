@@ -1,0 +1,106 @@
+# Jobs for friends
+
+A simple, fast search over open jobs from public company job boards: Greenhouse, Lever, Ashby and Workable. It looks like the 90s on purpose.
+
+- **Link-only.** Each row shows the facts a board's job list states (title, company, place, level, pay) and links to the original posting. Job descriptions are never stored or shown.
+- **Nothing is guessed.** Facts a source doesn't state are left out.
+- **Polite.** The crawler follows robots.txt, sends at most one request per second to a site, and says who it is.
+- **Fresh.** Every board is checked every 6 hours, and closed jobs disappear.
+- **Private.** No ads or trackers. Visitor counts are anonymous.
+
+Python, FastAPI, htmx, Postgres and Meilisearch, all in Docker. It runs comfortably on a small server with 12,000 companies and 300,000 open jobs.
+
+## Set it up
+
+You need Docker with Compose, and place names from GeoNames:
+
+1. Put `cities1000.txt`, `cities15000.txt`, `admin1CodesASCII.txt` and `countryInfo.txt` from <https://download.geonames.org/export/dump/> (unzipped) in `../job-aggregator-data/geonames`.
+2. Run `./dev setup`. It writes `.env` with new passwords, builds the app and loads the places.
+3. Add companies, for example `./dev aggctl add greenhouse:stripe lever:palantir ashby:linear`, or everyone on Workable with `./dev aggctl add workable:all`.
+4. Open <http://localhost:8000>. The first jobs appear within a minute or so.
+
+Above 100 boards the crawler wants a contact address, so that site owners can reach you: set `CRAWLER_CONTACT` in `.env` to a mailbox or a public page. Other settings are explained in [`.env.example`](.env.example).
+
+## Run it
+
+```bash
+./dev up        # builds if something changed, then starts everything
+./dev down      # stops everything; the data stays
+./dev status
+./dev logs      # or one part: ./dev logs worker
+```
+
+- The website, the crawler (`worker`), Postgres and Meilisearch run in Docker (`compose.yaml`). Only the website can be reached from outside the containers, at 127.0.0.1.
+- It starts by itself after a crash, and after a reboot if Docker does. After `./dev down` it stays off until the next `./dev up`.
+- The data is in the Docker volumes `pgdata`, `meili` and `appdata`. `docker compose down --volumes` deletes them.
+- The `backup` container saves the database once a day to `BACKUP_DIR` and keeps 14 days. `./dev backup` makes one now, and `./dev restore <file>` goes back to one. Copy the backups to another machine too.
+- The app doesn't need root. If root runs `./dev`, it switches to the user who owns the folder; give that user a [rootless Docker](https://docs.docker.com/engine/security/rootless/).
+
+## Everyday commands
+
+| Command | What it does |
+|---|---|
+| `./dev aggctl status` | Boards, jobs, crawls of the last day and open errors |
+| `./dev aggctl add greenhouse:stripe` | Adds a board. The part after the colon is the name in the board's address. `workable:all` adds Workable, which is one file. |
+| `./dev aggctl import-seeds /data/seeds --limit 2000` | Adds boards from the company lists |
+| `./dev aggctl remove ashby:acme --reason "…" [--opt-out]` | Stops checking a board and takes its jobs off the site. A Workable company is `'workable:acme\|acme.com'` (without the backslash). |
+| `./dev aggctl schedule 6` | Sets how often every board is checked, in hours |
+| `./dev aggctl replay` | Re-processes the saved responses after a rule change, without new requests (about 20 minutes for all boards) |
+| `./dev aggctl reindex` | Rebuilds the search index from Postgres |
+| `./dev password` | Shows the address and password for friends |
+| `./dev psql` | Opens the database |
+| `./dev test` | Runs the tests. They use their own database and index. |
+
+## Open it to friends
+
+The site has two doors (`app/serve.py`):
+
+| Door | Who | Password |
+|---|---|---|
+| `http://localhost:8000` | You, on the server or through an SSH tunnel | No |
+| The address in `SITE_HOST` | Friends | Yes, one shared password |
+
+- `./dev password` shows the address and the password. `./dev password new` changes it and signs everyone out.
+- `gateway.sh` connects the address, for servers that already run Traefik in Docker. Read it, then run `bash gateway.sh` as root; `bash gateway.sh close` takes the site offline. It starts one small container next to Traefik, which passes connections to the file `.socket/web.sock`. The website itself opens no port to the internet.
+- Signing in lasts 90 days. Each address may try 10 passwords in 15 minutes and open 300 pages a minute.
+- Visitor counts are at `http://localhost:8000/stats`, only for you. There are no names, IP addresses or tracking cookies: a visitor is a hash made with a random key that is deleted the next day, so days can't be linked.
+
+## Feedback to Slack (optional)
+
+The Feedback button stores each message in the database, and the worker can send it to a Slack channel. Until that is set up, messages wait in the database; `./dev aggctl feedback` shows them.
+
+1. Open <https://api.slack.com/apps>, choose **Create New App → From a manifest**, and paste [`slack-app-manifest.json`](slack-app-manifest.json).
+2. Choose **Install to Workspace**, then copy the **Bot User OAuth Token** under **OAuth & Permissions**.
+3. Put the channel's ID in `.env` as `SLACK_FEEDBACK_CHANNEL`, run `./dev slack`, and paste the token there.
+
+## How it works
+
+| Folder | Contents |
+|---|---|
+| `app/ingestion` | Scheduler, polite HTTP client, one adapter per source, and the rules for adding and closing jobs |
+| `app/normalize` | Title, level, location, workplace and pay rules |
+| `app/search` | Search documents, Meilisearch client, query building |
+| `app/web` | Pages, templates, styles |
+| `migrations` | Database schema |
+
+- Each board is checked about every 6 hours. A job closes only when a complete list no longer contains it. If most of a board disappears at once, a second check must confirm it.
+- If a board can't be checked for 22 hours, its jobs are hidden. After a long break, jobs reappear as their boards are checked again.
+- **Workable** is one public file with the jobs of all its customers (`app/ingestion/feed.py`). It may be downloaded once an hour. It's saved compressed, read by a separate process that drops the descriptions, and then deleted. Each company in it is compared and closed like a board of its own.
+- Every country belongs to a geo zone; the map is in `app/normalize/gazetteer.py`.
+- A job that names no city or country gets the location "Remote", unless its source says hybrid or on site.
+- Other facts the source doesn't state are left out, never guessed. Filtering by level, workplace or type leaves out jobs that don't state it.
+
+- Similar postings at one company (same title, level and workplace) share one row, with a link to each opening.
+- Boards for staff referrals, internal moves and tests are skipped, and so are new boards whose job pages return 404.
+
+Comments such as "02 §4" or "ADR-0015" point to design documents that aren't in this repository.
+
+## Data and licences
+
+The code is under the [MIT licence](LICENSE). The data isn't part of this repository:
+
+- **Company lists:** `./dev aggctl import-seeds` reads lists in the format of [job-board-aggregator](https://github.com/Riley-Dorrington/job-board-aggregator). Those are under **CC BY-NC 4.0**: non-commercial use with credit. Don't commit them here.
+- **Place names** come from [GeoNames](https://www.geonames.org/), CC BY 4.0, credited in the footer.
+- **Exchange rates** come from the European Central Bank.
+- **htmx** (`app/web/static/htmx.min.js`) is under the Zero-Clause BSD licence.
+- The jobs belong to the employers that post them. Check each job system's terms before you open a site to the public.

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "macros.html" import job_table, pager %}
+{% block title %}{{ company.name }}: {{ company.active_job_count|n }} open jobs{% endblock %}
+{% block heading %}{{ company.name }} - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="columns">
+  <aside aria-label="About these listings">
+    {% if countries %}
+    <fieldset>
+      <legend>Where</legend>
+      <ul class="links">{% for p, n in countries %}<li><a href="/jobs?place={{ p.slug }}&amp;company={{ company.slug }}">{{ p.name }}</a> <span class="count">{{ n|n }}</span></li>{% endfor %}</ul>
+    </fieldset>
+    {% endif %}
+    <fieldset>
+      <legend>Source</legend>
+      {% for b in boards %}<div>{{ b.name }} job board, checked {{ b.last_success_at|ago }}</div>{% endfor %}
+    </fieldset>
+  </aside>
+  <section aria-labelledby="count">
+    <div class="results-head">
+      <h2 id="count">{{ company.active_job_count|n }} open {{ 'job' if company.active_job_count == 1 else 'jobs' }}{% if groups != company.active_job_count %}, {{ groups|n }} {{ 'role' if groups == 1 else 'different roles' }}{% endif %}</h2>
+      <a class="button" href="/jobs?company={{ company.slug }}">Search these jobs</a>
+    </div>
+    {% if cards %}{{ job_table(cards, show_company=False) }}
+    {% set slug = company.slug %}
+    {% macro to(p) %}/companies/{{ slug }}?page={{ p }}{% endmacro %}
+    {{ pager(page, pages, to) }}
+    {% else %}<div class="panel"><p>No open jobs right now.</p></div>{% endif %}
+  </section>
+</div>
+{% endblock %}

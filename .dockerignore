@@ -1,0 +1,9 @@
+# Only what the image needs. Passwords, data and company lists never go in.
+*
+!app
+!migrations
+!tests
+!alembic.ini
+!pyproject.toml
+!uv.lock
+**/__pycache__

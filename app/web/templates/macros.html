@@ -1,0 +1,53 @@
+{% macro dated(x) %}{% if x.date_kind == 'posted' %}{{ x.listed_at|ago }}{% elif x.date_kind == 'found' %}found {{ x.listed_at|ago }}{% else %}no date{% endif %}{% endmacro %}
+
+{% macro facts(c) %}
+{% set f = namespace(list=[]) %}
+{% if c.salary_display %}{% set f.list = f.list + [c.salary_display] %}{% endif %}
+{% if c.workplace in WORKPLACES %}
+{% set scope = ': ' ~ (c.remote_scope[:3]|map('scope')|join(', ')) if c.scope_stated and c.remote_scope else '' %}
+{% set more = ' +' ~ (c.remote_scope|length - 3) if scope and c.remote_scope|length > 3 else '' %}
+{% set f.list = f.list + [WORKPLACES[c.workplace] ~ scope ~ more] %}
+{% endif %}
+{% if c.seniority in LEVELS %}{% set f.list = f.list + [LEVELS[c.seniority]] %}{% endif %}
+{% for t in c.employment_types if t in TYPES %}{% set f.list = f.list + [TYPES[t]] %}{% endfor %}
+{% if f.list %}<div class="facts">{{ f.list|join(' · ') }}</div>{% endif %}
+{% endmacro %}
+
+{% macro job_table(cards, show_company=True) %}
+<table class="jobs">
+  <caption class="sr">Open jobs. Each job opens on the company's site in a new tab.</caption>
+  <thead><tr><th scope="col">Job</th>{% if show_company %}<th scope="col">Company</th>{% endif %}<th scope="col">Location</th><th scope="col">Posted</th></tr></thead>
+  <tbody>
+  {% for c in cards %}
+  <tr>
+    <td class="job-title"><a href="{{ c.main.url }}" target="_blank" rel="nofollow noopener" {% if c.language and c.language != 'en' %}lang="{{ c.language }}"{% endif %}>{{ c.main.title }}</a>
+      {{ facts(c) }}
+      {% if c.openings > 1 %}
+      <details>
+        <summary>{{ c.openings }} openings</summary>
+        <ul>
+          {% for p in c.postings %}
+          <li><a href="{{ p.url }}" target="_blank" rel="nofollow noopener">{{ p.locations|join(' · ') or p.title }}</a>{% if p.title != c.main.title and p.locations %} {{ p.title }},{% endif %} {{ dated(p) }}</li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </td>
+    {% if show_company %}<td><a href="/companies/{{ c.company_slug }}">{{ c.company_name }}</a></td>{% endif %}
+    <td>{{ c.locations[:2]|join(' · ') }}{% if c.locations|length > 2 %} +{{ c.locations|length - 2 }} more{% endif %}</td>
+    <td class="posted">{{ dated(c) }}<div class="via">via {{ c.source_name }}</div></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% macro pager(page, pages, url) %}
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if page > 1 %}<a class="button" href="{{ url(page - 1) }}" rel="prev">&lt; Previous</a>{% endif %}
+  <span>Page {{ page }} of {{ pages }}</span>
+  {% if page < pages %}<a class="button" href="{{ url(page + 1) }}" rel="next">Next &gt;</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

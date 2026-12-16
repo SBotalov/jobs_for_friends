@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Runs the app in Docker (compose.yaml).
+#   ./dev setup         first time: passwords, database, place names
+#   ./dev up            build if something changed, then start everything
+#   ./dev down          stop everything; the data stays
+#   ./dev restart       stop and start
+#   ./dev status        what is running
+#   ./dev logs [name]   follow the logs: web, worker, postgres or meilisearch
+#   ./dev aggctl ...    the app's own commands, such as ./dev aggctl status
+#   ./dev password      the address and password for friends (./dev password new: change it, everyone signs in again)
+#   ./dev slack         connect the Feedback button to Slack
+#   ./dev psql          open the database
+#   ./dev backup        back up the database now (it also happens once a day)
+#   ./dev restore FILE  go back to a backup
+#   ./dev test          run the tests
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+# Without this, every build gets a new time stamp, and ./dev up restarts the app although nothing changed.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+
+# The app belongs to the folder's owner, who has a Docker of their own. Root hands over instead of using the server's.
+if [[ $EUID -eq 0 ]]; then
+  owner=$(stat -c %U .)
+  [[ $owner != root ]] || { echo "this folder belongs to root; give it to a normal user first" >&2; exit 1; }
+  exec runuser -u "$owner" -- env HOME="$(getent passwd "$owner" | cut -d: -f6)" "$PWD/dev" "$@"
+fi
+
+up() {
+  mkdir -p .socket && chmod 777 .socket  # the website runs as another user; nobody else can enter this home folder
+  docker compose up -d --build --wait
+  echo "open http://localhost:$(docker compose port web 8000 | cut -d: -f2)"
+}
+
+setup() {
+  if [[ ! -f .env ]]; then
+    ( umask 077; sed -e "s/^PG_PASSWORD=.*/PG_PASSWORD=$(openssl rand -hex 16)/" \
+                     -e "s/^MEILI_KEY=.*/MEILI_KEY=$(openssl rand -hex 24)/" .env.example > .env )
+    echo "wrote .env with new passwords"
+  fi
+  up
+  docker compose exec worker aggctl seed
+}
+
+set_env() { # name, value
+  sed -i "/^$1=/d" .env
+  printf '%s=%s\n' "$1" "$2" >>.env
+}
+
+password() {
+  if [[ ${1:-} == new ]] || ! grep -q '^SITE_PASSWORD=.' .env; then
+    local letters; letters=$(openssl rand -base64 96 | tr -dc 'a-hjkmnp-z2-9')
+    (( ${#letters} >= 12 )) || { echo "please try again" >&2; exit 1; }
+    set_env SITE_PASSWORD "${letters:0:4}-${letters:4:4}-${letters:8:4}"
+    set_env SESSION_SECRET "$(openssl rand -hex 32)"
+    up >/dev/null 2>&1
+  fi
+  echo "Address:  https://$(sed -n 's/^SITE_HOST=//p' .env)"
+  echo "Password: $(sed -n 's/^SITE_PASSWORD=//p' .env)"
+}
+
+restore() {
+  local file=${1:?which backup? See the list: ls -l \$BACKUP_DIR} pg="docker compose exec -T postgres"
+  [[ -s $file ]] || { echo "no such file: $file" >&2; exit 1; }
+  $pg dropdb -U jobs --if-exists jobs_restored
+  $pg createdb -U jobs jobs_restored
+  $pg pg_restore -U jobs -d jobs_restored --exit-on-error <"$file"  # if this fails, nothing has changed yet
+  docker compose stop web worker backup
+  $pg dropdb -U jobs --if-exists jobs_before_restore
+  $pg psql -U jobs -d postgres -q -v ON_ERROR_STOP=1 \
+    -c "ALTER DATABASE jobs RENAME TO jobs_before_restore" -c "ALTER DATABASE jobs_restored RENAME TO jobs"
+  up
+  docker compose exec -T worker aggctl reindex
+  echo "restored $file. The previous data is still there, as database jobs_before_restore."
+}
+
+command=${1:-}; shift || true
+case "$command" in
+  setup) setup ;;
+  up) up ;;
+  down) docker compose down ;;
+  restart) docker compose down; up ;;
+  status) docker compose ps --all --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}' ;;
+  logs) docker compose logs --follow --tail 100 "$@" ;;
+  aggctl) docker compose exec worker aggctl "$@" ;;
+  slack) # runs as the owner of .env, so that it can save the token there
+    docker compose run --rm --no-deps --user 0 --volume "$PWD/.env:/app/.env" worker aggctl slack
+    docker compose up -d --no-deps worker ;;
+  password) password "$@" ;;
+  backup) docker compose exec -T backup sh /backup.sh now ;;
+  restore) restore "$@" ;;
+  psql) docker compose exec postgres psql -U jobs "$@" jobs ;;
+  test)
+    docker compose up -d --wait postgres meilisearch
+    docker compose exec postgres psql -U jobs -Atc "SELECT 1 FROM pg_database WHERE datname = 'jobs_test'" | grep -q 1 ||
+      docker compose exec postgres createdb -U jobs jobs_test
+    docker compose run --rm --build test ${@:+pytest -p no:cacheprovider "$@"} ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
+esac

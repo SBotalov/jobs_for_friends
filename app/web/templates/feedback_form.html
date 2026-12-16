@@ -1,0 +1,15 @@
+<div id="feedback-body">
+{% if sent %}
+  <p role="status"><strong>Thank you!</strong> Your feedback has been saved.</p>
+  <p class="actions"><a class="button" href="/jobs" data-close>Close</a></p>
+{% else %}
+  <form action="/feedback" method="post" hx-post="/feedback" hx-target="#feedback-body" hx-select="#feedback-body" hx-swap="outerHTML ignoreTitle:true" hx-disabled-elt="find button">
+    <label for="feedback-text">What works, what doesn't, what's missing?</label>
+    <textarea id="feedback-text" name="message" rows="6" maxlength="{{ MAX_FEEDBACK }}" required>{{ message or '' }}</textarea>
+    {% if error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
+    <p>We also get the address of the page you're on, but not who you are. Add your name if you'd like a reply.</p>
+    <input type="hidden" name="page" value="{{ page or '' }}">
+    <p class="actions"><button type="submit">Send</button> <a class="button" href="/jobs" data-close>Cancel</a></p>
+  </form>
+{% endif %}
+</div>

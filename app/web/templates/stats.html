@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Visitors{% endblock %}
+{% block heading %}Visitors - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="page"><div class="panel prose">
+  <h2>The last {{ days }} days</h2>
+  <p>Visits through the internet address. Yours through the tunnel aren't counted, and only you can open this page. Someone who comes back on another day is a new visitor here: days can't be linked.</p>
+  <table>
+    <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Visitors</th><th scope="col">Pages</th><th scope="col">Searches</th><th scope="col">Jobs opened</th></tr></thead>
+    <tbody>{% for d in daily %}<tr><td>{{ d.day.strftime('%a') }} {{ d.day.day }} {{ d.day.strftime('%b') }}</td><td>{{ d.visitors|n }}</td><td>{{ d.pages|n }}</td><td>{{ d.searches|n }}</td><td>{{ d.clicks|n }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% for kind, title in [('search', 'Searches'), ('place', 'Places'), ('click', 'Jobs opened, by company'), ('page', 'Pages')] %}
+  <h2>{{ title }}</h2>
+  {% if top[kind] %}<table><tbody>{% for t in top[kind] %}<tr><td>{{ t.what }}</td><td>{{ t.n|n }}</td></tr>{% endfor %}</tbody></table>{% else %}<p>None yet.</p>{% endif %}
+  {% endfor %}
+</div></div>
+{% endblock %}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Jobs{% endblock %} - {{ SITE_NAME }}</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 1h14v14H1z' fill='%23d4d0c8' stroke='%23000'/%3E%3Cpath d='M2 2h12v3H2z' fill='%230a246a'/%3E%3Cpath d='M4 8h8M4 11h6' stroke='%23000'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"scrollIntoViewOnBoost":false}'>
+<script src="/static/htmx.min.js" defer></script>
+<script src="/static/app.js?v={{ asset_version }}" defer></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the content</a>
+<header>
+  <h1>{% block heading %}{{ SITE_NAME }}{% endblock %}</h1>
+  {% block nav %}<nav aria-label="Main">
+    <a href="/jobs" {% if request.url.path == '/jobs' %}aria-current="page"{% endif %}>Jobs</a>
+    <a href="/companies" {% if request.url.path.startswith('/companies') %}aria-current="page"{% endif %}>Companies</a>
+    <a href="/sources" {% if request.url.path == '/sources' %}aria-current="page"{% endif %}>Sources</a>
+    <a class="button" id="feedback-open" href="/feedback">Feedback</a>
+  </nav>{% endblock %}
+</header>
+<main>
+{% block body %}{% endblock %}
+</main>
+{% block footer %}<footer>Jobs come from employers' public job boards. Place names © <a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0). <a href="/sources">Sources and credits</a></footer>{% endblock %}
+{% block dialog %}
+<dialog id="feedback" aria-labelledby="feedback-title">
+  <h2 id="feedback-title">Feedback</h2>
+  <div class="feedback"><div id="feedback-body"></div></div>
+</dialog>
+{% endblock %}
+</body>
+</html>

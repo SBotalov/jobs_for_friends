@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "macros.html" import job_table, pager %}
+{% block title %}{{ result.total|headline(place) }}{% if query.q %} for {{ query.q }}{% endif %}{% endblock %}
+
+{% macro options(key, title, labels, counts) %}
+{% set chosen = query[key] %}
+<fieldset>
+  <legend>{{ title }}</legend>
+  {% for value, label in labels if counts.get(value) or value in chosen %}
+  <label {% if value in ('europe', 'mena', 'sub-saharan-africa') %}class="sub"{% endif %}><input type="checkbox" name="{{ key }}" value="{{ value }}" id="{{ key }}-{{ value }}" {% if value in chosen %}checked{% endif %}>
+    <span>{{ label }}</span> <span class="count">{{ counts.get(value, 0)|n }}</span></label>
+  {% else %}None of these jobs say.
+  {% endfor %}
+</fieldset>
+{% endmacro %}
+
+{% block body %}
+<form action="/jobs" method="get" hx-get="/jobs" hx-target="#content" hx-select="#content" hx-swap="outerHTML"
+      hx-sync="this:replace" hx-trigger="submit, change, input changed delay:300ms from:#q" hx-indicator="#content">
+<div class="toolbar" role="search">
+  <label>Job title or company
+    <input id="q" name="q" type="search" value="{{ query.q }}" autocomplete="off" maxlength="200"></label>
+  <label>City, state, country or Remote
+    <input id="near" name="near" type="text" value="{{ unknown_place or (place.label if place else '') }}" list="places" autocomplete="off" maxlength="120"
+           hx-get="/fragments/places" hx-trigger="input changed delay:150ms" hx-target="#places" hx-select="option" hx-swap="innerHTML" hx-sync="this:replace" hx-push-url="false" hx-indicator="#near">
+    <datalist id="places"></datalist></label>
+  <button type="submit">Search</button>
+</div>
+
+<div id="content" class="columns">
+  <input type="hidden" name="place" value="{{ query.place }}">
+  <aside aria-label="Filters">
+    <details class="filters" id="filters">
+      <summary>Filters</summary>
+      {{ options('zone', 'Geo zone', ZONES.items(), result.facets.zone) }}
+      {{ options('workplace', 'Workplace', WORKPLACES.items(), result.facets.workplace) }}
+      {{ options('level', 'Level', LEVELS.items(), result.facets.level) }}
+      <fieldset>
+        <legend>Posted</legend>
+        <select name="posted" id="posted" aria-label="Posted">
+          <option value="">Any time</option>
+          {% for value, label in POSTED.items() %}<option value="{{ value }}" {% if query.posted == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </fieldset>
+      <fieldset>
+        <legend>Pay</legend>
+        <label><input type="checkbox" name="pay" value="1" id="pay" {% if query.pay %}checked{% endif %}> <span>Only jobs that state pay</span></label>
+        <label class="stacked">At least, in US$ a year
+          <input type="number" name="pay_min" id="pay_min" min="0" max="10000000" step="1000" value="{{ query.pay_min or '' }}" inputmode="numeric"></label>
+      </fieldset>
+      <details class="more" id="more" {% if query.type or query.company %}open{% endif %}>
+        <summary class="button">More filters</summary>
+        {{ options('type', 'Employment type', TYPES.items(), result.facets.type) }}
+        {% set named = namespace(list=[]) %}
+        {% for s in company_options %}{% set named.list = named.list + [(s, company_names[s])] %}{% endfor %}
+        {{ options('company', 'Company', named.list, result.facets.company) }}
+        {% if countries and not place %}
+        <fieldset>
+          <legend>Country</legend>
+          <ul class="links">{% for p, n in countries %}<li><a href="{{ query.url(place=p.slug) }}">{{ p.name }}</a> <span class="count">{{ n|n }}</span></li>{% endfor %}</ul>
+        </fieldset>
+        {% endif %}
+      </details>
+      <noscript><button type="submit">Apply filters</button></noscript>
+    </details>
+  </aside>
+
+  <section aria-labelledby="count">
+    <div class="results-head">
+      <h2 id="count" aria-live="polite">{{ result.total|headline(place) }}</h2>
+      {% if query.url(sort='') != '/jobs' or unknown_place %}<a class="button" href="/jobs">Clear all</a>{% endif %}
+      <label class="sort">Sort by
+        <select name="sort" id="sort">{% for value, label in SORTS.items() %}<option value="{{ value }}" {% if query.sort == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+
+    {% if unknown_place %}<p>We don't know a place called “{{ unknown_place }}”, so these jobs are from everywhere. Try a city, state or country name.</p>{% endif %}
+    {% if query.sort == 'pay' and not query.pay %}<p>Only jobs that state pay are shown in this order.</p>{% endif %}
+    {% if result.partial %}<p>No job matches every word of “{{ query.q }}”. These match some of them.</p>{% endif %}
+
+    {% if cards %}
+    {{ job_table(cards) }}
+    {% set q = query %}
+    {% macro to(p) %}{{ q.url(page=p) }}{% endmacro %}
+    {{ pager(query.page, result.pages, to) }}
+    {% if query.page == result.pages and result.total > 1000 %}<p>Only the first 1,000 jobs can be paged through. Add a filter to reach the rest.</p>{% endif %}
+    {% else %}
+    <div class="panel">
+      <p><strong>No jobs match all of this.</strong> Remove a filter, or search with fewer words.</p>
+      <p>Search looks at job titles, company names and places, not at job descriptions.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+</form>
+{% endblock %}
