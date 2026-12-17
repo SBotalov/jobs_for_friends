@@ -13,12 +13,15 @@
 #   ./dev slack         connect the Feedback button to Slack
 #   ./dev psql          open the database
 #   ./dev backup        back up the database now (it also happens once a day)
-#   ./dev restore FILE  go back to a backup
+#   ./dev backup github copy the daily backups to a private GitHub repository, encrypted
+#   ./dev restore FILE  go back to a backup (a copy from GitHub, .dump.age, needs your key)
 #   ./dev test          run the tests
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # Without this, every build gets a new time stamp, and ./dev up restarts the app although nothing changed.
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+# Docker Compose before 5.5.1 sometimes freezes at the end while it draws its live list (docker/compose#13639).
+export COMPOSE_PROGRESS=plain
 
 # The app belongs to the folder's owner, who has a Docker of their own. Root hands over instead of using the server's.
 if [[ $EUID -eq 0 ]]; then
@@ -93,9 +96,25 @@ password() {
   echo "Password: $(sed -n 's/^SITE_PASSWORD=//p' .env)"
 }
 
+backup_github() { # runs as the owner of .env, so that it can save the token there
+  docker compose build -q migrate
+  docker compose run --rm --no-deps --volume "$PWD/.env:/app/.env" offsite python -m app.offsite setup
+  docker compose up -d --no-deps offsite  # the rest of the app doesn't need a restart for this
+}
+
+opened=
+open_copy() { # decrypts a copy from GitHub into a temporary file, $opened
+  local key
+  read -rsp "The key that opens your backups (it stays invisible): " key; echo
+  opened=$(mktemp) && trap 'rm -f "$opened"' EXIT
+  docker compose run --rm --no-deps -T --volume "$(readlink -f "$1"):/copy:ro" offsite age --decrypt --identity - /copy \
+    <<<"$key" >"$opened" || { echo "The key doesn't open this file. Nothing has changed." >&2; exit 1; }
+}
+
 restore() {
   local file=${1:?which backup? See the list: ls -l \$BACKUP_DIR} pg="docker compose exec -T postgres"
   [[ -s $file ]] || { echo "no such file: $file" >&2; exit 1; }
+  if [[ $file == *.age ]]; then open_copy "$file"; file=$opened; fi
   $pg dropdb -U jobs --if-exists jobs_restored
   $pg createdb -U jobs jobs_restored
   $pg pg_restore -U jobs -d jobs_restored --exit-on-error <"$file"  # if this fails, nothing has changed yet
@@ -105,7 +124,7 @@ restore() {
     -c "ALTER DATABASE jobs RENAME TO jobs_before_restore" -c "ALTER DATABASE jobs_restored RENAME TO jobs"
   up
   docker compose exec -T worker aggctl reindex
-  echo "restored $file. The previous data is still there, as database jobs_before_restore."
+  echo "restored $1. The previous data is still there, as database jobs_before_restore."
 }
 
 command=${1:-}; shift || true
@@ -114,7 +133,9 @@ case "$command" in
   up) up ;;
   down) docker compose down ;;
   restart) docker compose down; up ;;
-  status) docker compose ps --all --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}' ;;
+  status)
+    docker compose ps --all --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}'
+    docker compose exec -T offsite python -m app.offsite status 2>/dev/null || true ;;
   logs) docker compose logs --follow --tail 100 "$@" ;;
   aggctl) docker compose exec worker aggctl "$@" ;;
   slack) # runs as the owner of .env, so that it can save the token there
@@ -126,7 +147,7 @@ case "$command" in
     up ;;
   telegram) telegram ;;
   password) password "$@" ;;
-  backup) docker compose exec -T backup sh /backup.sh now ;;
+  backup) if [[ ${1:-} == github ]]; then backup_github; else docker compose exec -T backup sh /backup.sh now; fi ;;
   restore) restore "$@" ;;
   psql) docker compose exec postgres psql -U jobs "$@" jobs ;;
   test)
@@ -134,5 +155,5 @@ case "$command" in
     docker compose exec postgres psql -U jobs -Atc "SELECT 1 FROM pg_database WHERE datname = 'jobs_test'" | grep -q 1 ||
       docker compose exec postgres createdb -U jobs jobs_test
     docker compose run --rm --build test ${@:+pytest -p no:cacheprovider "$@"} ;;
-  *) sed -n '2,17p' "$0"; exit 1 ;;
+  *) sed -n '2,18p' "$0"; exit 1 ;;
 esac

@@ -35,7 +35,7 @@ Above 100 boards the crawler wants a contact address, so that site owners can re
 - The website, the crawler (`worker`), Postgres and Meilisearch run in Docker (`compose.yaml`). Only the website can be reached from outside the containers, at 127.0.0.1.
 - It starts by itself after a crash, and after a reboot if Docker does. After `./dev down` it stays off until the next `./dev up`.
 - The data is in the Docker volumes `pgdata`, `meili` and `appdata`. `docker compose down --volumes` deletes them.
-- The `backup` container saves the database once a day to `BACKUP_DIR` and keeps 14 days. `./dev backup` makes one now, and `./dev restore <file>` goes back to one. Copy the backups to another machine too.
+- The `backup` container saves the database once a day to `BACKUP_DIR` and keeps 14 days. `./dev backup` makes one now, and `./dev restore <file>` goes back to one. They are on the same machine, so copy them somewhere else too, for example [to GitHub](#copy-the-backups-to-github-optional).
 - The app doesn't need root. If root runs `./dev`, it switches to the user who owns the folder; give that user a [rootless Docker](https://docs.docker.com/engine/security/rootless/).
 
 ## Everyday commands
@@ -51,6 +51,7 @@ Above 100 boards the crawler wants a contact address, so that site owners can re
 | `./dev aggctl reindex` | Rebuilds the search index from Postgres |
 | `./dev telegram` | Lets people sign in with Telegram |
 | `./dev alerts` | Connects the Telegram bot for job alerts |
+| `./dev backup github` | Copies the daily backups to a private GitHub repository |
 | `./dev password` | Shows the address and the shared password, if there is one |
 | `./dev psql` | Opens the database |
 | `./dev test` | Runs the tests. They use their own database and index. |
@@ -84,6 +85,18 @@ The Feedback button stores each message in the database, and the worker can send
 2. Choose **Install to Workspace**, then copy the **Bot User OAuth Token** under **OAuth & Permissions**.
 3. Put the channel's ID in `.env` as `SLACK_FEEDBACK_CHANNEL`, run `./dev slack`, and paste the token there.
 
+## Copy the backups to GitHub (optional)
+
+The `offsite` container encrypts each daily backup and attaches it to a release in a **private** repository. It keeps the newest 7. Files in a release can be deleted; in Git itself, every old backup would stay forever.
+
+1. Create a new private repository only for this, with a README, because GitHub can't attach files to an empty one.
+2. Create a [fine-grained token](https://github.com/settings/personal-access-tokens/new): **Only select repositories** → that repository, and the permission **Contents: Read and write**.
+3. Run `./dev backup github`. It shows a key once. Save it in a password manager: it isn't kept on the server, and nobody can open the copies without it. Then it sends one backup to GitHub and back to check that your key opens it.
+
+`./dev status` shows the date of the newest copy, and says **PROBLEM** if copies stop arriving. When the token expires, run `./dev backup github` again with a new one; the key stays the same.
+
+**If the server is lost:** set the app up on a new one, download the newest `.dump.age` file from the repository's **Releases**, run `./dev restore <file>` and paste the key. The passwords and tokens in `.env` aren't in the backups, so connect Telegram, Slack and GitHub again. For GitHub, use a new repository, because the new server makes a new key. The files also open without this app, with [age](https://github.com/FiloSottile/age): `age --decrypt --identity key.txt <file>`.
+
 ## How it works
 
 | Folder | Contents |
@@ -95,6 +108,7 @@ The Feedback button stores each message in the database, and the worker can send
 | `app/accounts.py` | Signing in with Telegram, accounts and sessions |
 | `app/my_jobs.py` | Jobs that people save, mark as applied or hide |
 | `app/my_searches.py`, `app/bot.py` | Saved searches, what is new in them, and the daily messages |
+| `app/offsite.py` | Encrypted copies of the backups on GitHub |
 | `migrations` | Database schema |
 
 - Each board is checked about every 6 hours. A job closes only when a complete list no longer contains it. If most of a board disappears at once, a second check must confirm it.

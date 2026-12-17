@@ -12,7 +12,7 @@ from pathlib import Path
 from app.bot import Bot, BotError
 from app.catalog.companies import AGENCY, free_slug
 from app.catalog.schedule import CURRENT_INTERVAL, set_interval
-from app.core.config import ROOT, SITE_NAME, settings
+from app.core.config import SITE_NAME, save_setting, settings
 from app.core.db import make_pool
 from app.feedback import Slack, SlackError
 from app.ingestion import crawl, housekeeping
@@ -208,13 +208,6 @@ async def replay(args: argparse.Namespace) -> None:
         await drain(pool, search)
         await search.aclose()
         print(f"re-processed {done} saved responses")
-
-
-def save_setting(name: str, value: str) -> None:
-    """Changes one line of .env and leaves the rest alone."""
-    path = ROOT / ".env"
-    lines = [line for line in path.read_text().splitlines() if not line.startswith(f"{name}=")]
-    path.write_text("\n".join([*lines, f"{name}={value}"]) + "\n")
 
 
 async def slack(_: argparse.Namespace) -> None:

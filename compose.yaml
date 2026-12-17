@@ -132,6 +132,21 @@ services:
       postgres: { condition: service_healthy }
     logging: *logging
 
+  # Copies the daily backups to a private GitHub repository, encrypted (./dev backup github). It can't reach the database.
+  offsite:
+    <<: *app
+    restart: unless-stopped
+    init: true
+    command: python -m app.offsite
+    user: "0"  # the backups belong to root; in a rootless Docker, that's the owner of this folder
+    network_mode: bridge
+    environment:
+      BACKUP_REPO: ${BACKUP_REPO:-}
+      BACKUP_TOKEN: ${BACKUP_TOKEN:-}
+      BACKUP_KEY: ${BACKUP_KEY:-}
+    volumes:
+      - ${BACKUP_DIR:?set it in .env}:/backups:ro
+
   # ./dev test. Uses its own database, search index and cache.
   test:
     <<: *app

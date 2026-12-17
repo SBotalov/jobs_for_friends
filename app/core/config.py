@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     site_password: str = ""
     session_secret: str = ""
 
+    # Encrypted copies of the backups go to this private GitHub repository (app/offsite.py). ./dev backup github asks for it.
+    backup_repo: str = ""
+    backup_token: str = ""
+    backup_key: str = ""  # the public half: it encrypts, but can't open anything
+
     @property
     def has_telegram(self) -> bool:
         return bool(self.site_host and self.telegram_client_id and self.telegram_client_secret)
@@ -74,3 +79,10 @@ class Settings(BaseSettings):
 @lru_cache
 def settings() -> Settings:
     return Settings()
+
+
+def save_setting(name: str, value: str) -> None:
+    """Changes one line of .env and leaves the rest alone."""
+    path = ROOT / ".env"
+    lines = [line for line in path.read_text().splitlines() if not line.startswith(f"{name}=")]
+    path.write_text("\n".join([*lines, f"{name}={value}"]) + "\n")

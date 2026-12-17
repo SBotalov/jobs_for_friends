@@ -10,8 +10,9 @@ RUN uv sync --frozen --no-dev
 FROM build AS build-test
 RUN uv sync --frozen
 
-# The code belongs to root and the app runs as a normal user, so it can't change itself.
+# The code belongs to root and the app runs as a normal user, so it can't change itself. age encrypts the backups.
 FROM python:3.13.18-slim AS base
+RUN apt-get update && apt-get install -y --no-install-recommends age && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 1000 --no-create-home app && install -d -o app -g app /app/.local
 ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
