@@ -1,5 +1,7 @@
 """What happens to stored jobs when a board changes. These are the rules that keep wrong jobs off the site."""
 
+from datetime import UTC, datetime, timedelta
+
 import httpx
 import pytest
 
@@ -111,6 +113,87 @@ async def test_jobs_of_an_unchecked_board_are_hidden_then_shown_again(pool, boar
     assert await statuses(pool) == {"1": "active"} and cluster[0]["member_count"] == 1
 
 
+POSTED = datetime(2026, 12, 1, tzinfo=UTC)  # the date that job() gives
+
+
+async def refreshed(pool):
+    return {r["external_id"]: r["refreshed_at"] for r in await rows(pool, "SELECT external_id, refreshed_at FROM job_posting")}
+
+
+async def test_an_update_is_noted_although_no_fact_changed(pool, board):
+    await apply(pool, board, listing(job("1"), job("2", "Nurse", source_updated_at=POSTED + timedelta(hours=3))))
+    assert await refreshed(pool) == {"1": None, "2": None}  # edits on the day it was posted say nothing
+    await rows(pool, "DELETE FROM search_outbox RETURNING id")
+    later = POSTED + timedelta(days=6)
+    ch = await apply(pool, board, listing(job("1", source_updated_at=later), job("2", "Nurse")))
+    assert ch.updated == 0 and await refreshed(pool) == {"1": later, "2": None}
+    queued = await rows(pool, "SELECT entity_id FROM search_outbox")
+    ids = [r["id"] for r in await rows(pool, "SELECT id FROM dedup_cluster ORDER BY id")]
+    assert [r["entity_id"] for r in queued] == ids[:1]
+    async with pool.connection() as conn:
+        docs = {d["title"]: d for d in await build(conn, ids)}
+    assert docs["Backend Engineer"]["fresh_at"] == docs["Backend Engineer"]["updated_at"] == later.timestamp()
+    assert docs["Backend Engineer"]["listed_at"] == docs["Nurse"]["fresh_at"] == POSTED.timestamp()
+    assert docs["Nurse"]["updated_at"] == 0
+
+
+async def test_a_job_that_comes_back_counts_as_updated(pool, board):
+    both = listing(job("1"), job("2", "Nurse"))
+    await apply(pool, board, both)
+    for gone, counts in (("5 hours", False), ("25 hours", True)):
+        assert (await apply(pool, board, listing(job("1")))).expired == 1
+        await rows(pool, f"UPDATE job_posting SET expired_at = now() - interval '{gone}' WHERE external_id = '2' RETURNING id")
+        ch = await apply(pool, board, both)
+        dates = await refreshed(pool)
+        assert dates["1"] is None and bool(dates["2"]) == counts
+    assert datetime.now(UTC) - dates["2"] < timedelta(minutes=1)
+    async with pool.connection() as conn:
+        [doc] = await build(conn, list(ch.clusters))
+    assert doc["title"] == "Nurse" and doc["fresh_at"] == doc["updated_at"] == int(dates["2"].timestamp())
+    assert doc["listed_at"] == POSTED.timestamp()
+
+
+async def test_an_unknown_job_with_an_old_date_counts_as_updated(pool, board):
+    async def checked(when, outcome="success"):
+        await rows(pool, "UPDATE crawl_target SET last_success_at = %s, last_outcome = %s RETURNING id", when, outcome)
+
+    await apply(pool, board, listing(job("1")))  # the first look: all of it was there before
+    await checked(POSTED + timedelta(hours=5))
+    await apply(pool, board, listing(job("2", "Nurse"), complete=False))  # posted about when we last looked
+    await checked(POSTED + timedelta(days=9), "partial")
+    await apply(pool, board, listing(job("3", "Driver"), complete=False))  # perhaps it was in the part we couldn't read
+    assert set((await refreshed(pool)).values()) == {None}
+    await checked(POSTED + timedelta(days=9))
+    await apply(pool, board, listing(job("4", "Cook"), job("5", "Baker").model_copy(update={"posted_at": None}), complete=False))
+    dates = await refreshed(pool)
+    assert dates.pop("4") and set(dates.values()) == {None}
+
+
+async def test_a_whole_board_that_returns_is_not_news(pool, board):
+    many = listing(*(job(str(i), f"Role {i}") for i in range(30)))
+    await apply(pool, board, many)
+    assert (await apply(pool, board, listing(), confirmed=True)).expired == 30
+    await rows(pool, "UPDATE job_posting SET expired_at = now() - interval '2 days' RETURNING id")
+    await apply(pool, board, many)
+    assert set((await statuses(pool)).values()) == {"active"} and set((await refreshed(pool)).values()) == {None}
+
+
+async def test_a_mass_update_is_not_news(pool, board):
+    alone, mass = POSTED + timedelta(days=3), POSTED + timedelta(days=8)
+
+    def jobs(when):  # each job a few seconds after the one before
+        return [job(str(i), f"Role {i}", source_updated_at=when + timedelta(seconds=4 * i)) for i in range(10)]
+
+    await apply(pool, board, listing(*(j.model_copy(update={"source_updated_at": alone}) if j.external_id == "0" else
+                                       j.model_copy(update={"source_updated_at": None}) for j in jobs(alone))))  # fmt: skip
+    await apply(pool, board, listing(*jobs(mass)))
+    dates = await refreshed(pool)
+    assert dates.pop("0") == alone and set(dates.values()) == {None}  # what we knew before stays
+    await apply(pool, board, listing(*jobs(mass)[:9]))  # nine at once is not a mass update
+    dates = await refreshed(pool)
+    assert dates.pop("9") is None and all(when >= mass for when in dates.values())
+
+
 # --- whole runs against a fake site --------------------------------------------------------------------
 
 
@@ -166,6 +249,16 @@ async def test_first_run_names_the_company_and_second_run_gets_304(pool, board):
     assert outcome == "not_modified" and target["http_etag"] == '"v1"'
     agents = {r.headers["user-agent"] for r in site.seen}
     assert agents == {"job-aggregator-dev/0.1"}
+
+
+async def test_an_update_alone_is_noted_in_a_whole_run(pool, board):
+    page = greenhouse((1, "Nurse"))
+    site = Site(**{BOARD: lambda _: httpx.Response(200, json=page), "/jobs/1": httpx.Response(200)})
+    await run(pool, board, site)
+    page["jobs"][0]["updated_at"] = "2026-12-07T09:33:22-05:00"
+    outcome, _ = await run(pool, board, site)
+    assert outcome == "success" and await refreshed(pool) == {"1": datetime(2026, 12, 7, 14, 33, 22, tzinfo=UTC)}
+    assert [r["event"] for r in await rows(pool, "SELECT event FROM job_event")] == ["created"]
 
 
 async def test_robots_txt_is_obeyed(pool, board):

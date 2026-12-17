@@ -23,6 +23,7 @@ from app.ingestion.reconcile import (
     apply_listing,
     expire,
     load_target,
+    note_updates,
     record_failures,
     refresh_clusters,
     refresh_counts,
@@ -146,6 +147,7 @@ async def store(pool: AsyncConnectionPool, target: dict, listing: Listing, rates
     async with pool.connection() as conn:  # one transaction: the old state or the new one, never half a diff
         if same_listing(target, listing):
             await set_hidden(conn, [target["id"]], False, run_id)
+            await note_updates(conn, target["id"], listing.items)
             await _finish(conn, target, run_id, started, "success", counter, etag=etag, last_modified=last_modified,
                           seen=len(listing.items))  # fmt: skip
             return "success"

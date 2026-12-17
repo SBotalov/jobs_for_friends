@@ -13,7 +13,7 @@ INDEX_SETTINGS = {
         "seniority", "employment_types", "workplace", "zones", "place_ids", "countries", "company_slug",
         "has_salary", "salary_max_usd_year", "listed_at", "source", "id", "new_at",
     ],
-    "sortableAttributes": ["listed_at", "salary_max_usd_year"],
+    "sortableAttributes": ["listed_at", "fresh_at", "salary_max_usd_year"],
     "rankingRules": ["sort", "words", "typo", "proximity", "attribute", "quality:desc", "exactness", "listed_at:desc"],
     "faceting": {"maxValuesPerFacet": 300, "sortFacetValuesBy": {"*": "count"}},
     "pagination": {"maxTotalHits": 1000},

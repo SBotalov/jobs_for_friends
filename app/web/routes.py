@@ -185,7 +185,8 @@ async def company(request: Request, slug: str, page: Annotated[int, Query(ge=1, 
             raise HTTPException(404)
         ids = [r["id"] for r in await (await conn.execute(
             """SELECT c.id FROM dedup_cluster c JOIN job_posting j ON j.cluster_id = c.id AND j.status = 'active'
-               WHERE c.company_id = %s GROUP BY c.id ORDER BY max(j.posted_at) DESC NULLS LAST, c.id DESC""", (row["id"],)
+               WHERE c.company_id = %s GROUP BY c.id
+               ORDER BY max(GREATEST(j.posted_at, j.refreshed_at)) DESC NULLS LAST, c.id DESC""", (row["id"],)
         )).fetchall()]  # fmt: skip
         shown = ids[(page - 1) * COMPANY_PAGE : page * COMPANY_PAGE]
         docs = {d["id"]: d for d in await build(conn, shown)}

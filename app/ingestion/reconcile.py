@@ -1,11 +1,13 @@
 """Turns one listing into database changes, in one transaction (02 §5-6)."""
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from itertools import zip_longest
 from typing import Any
 
 from psycopg import AsyncConnection
 
-from app.ingestion.models import Listing
+from app.ingestion.models import Listing, SourceJob
 from app.normalize.job import (
     NORMALIZER_VERSION,
     NormalizedJob,
@@ -23,6 +25,8 @@ TARGET_COLUMNS = """t.id, t.company_id, t.source_id, t.external_key, t.endpoint_
             ORDER BY r.started_at DESC LIMIT 1), false) AS guard_tripped"""
 
 GUARD_SHARE, GUARD_MIN = 0.5, 20  # mass-drop guard: more than half the board and more than 20 jobs
+MASS_UPDATE, MASS_GAP = 10, timedelta(seconds=10)  # this many jobs, each updated within seconds of the one before
+AWAY = timedelta(days=1)  # a job that is gone for less time wasn't posted again: some lists drop jobs for a few hours
 
 
 @dataclass
@@ -49,9 +53,10 @@ async def apply_listing(conn: AsyncConnection, target: dict[str, Any], listing: 
     out = Changes(seen=len(jobs), failed=len(listing.failures))
 
     rows = await (await conn.execute(
-        "SELECT id, external_id, status, content_hash, cluster_id FROM job_posting WHERE target_id = %s", (target["id"],)
+        "SELECT id, external_id, status, content_hash, cluster_id, expired_at FROM job_posting WHERE target_id = %s", (target["id"],)
     )).fetchall()  # fmt: skip
     stored = {r["external_id"]: r for r in rows}
+    back = []
 
     for ext, job in jobs.items():
         old = stored.get(ext)
@@ -65,6 +70,8 @@ async def apply_listing(conn: AsyncConnection, target: dict[str, Any], listing: 
         out.clusters |= {c for c in (cluster, old and old["cluster_id"]) if c}
         out.new += event == "created"
         out.updated += event != "created"
+        if reappeared(target, job, old):
+            back.append(job_id)
         await _event(conn, job_id, event, run_id)
 
     live = [r for r in rows if r["status"] in ("active", "hidden")]
@@ -76,7 +83,10 @@ async def apply_listing(conn: AsyncConnection, target: dict[str, Any], listing: 
             out.clusters |= await expire(conn, [r["id"] for r in missing], "missing_from_listing", run_id)
             out.expired = len(missing)
 
+    if not (len(back) > GUARD_MIN and len(back) > GUARD_SHARE * len(jobs)):  # a whole board that returns had a fault
+        await conn.execute("UPDATE job_posting SET refreshed_at = now() WHERE id = ANY(%s)", (back,))
     await refresh_clusters(conn, out.clusters)
+    await note_updates(conn, target["id"], listing.items)
     await refresh_counts(conn, target["id"], target["company_id"])
     # A held-back or partial listing must be looked at again, even if it comes back unchanged.
     digest = listing_hash(hashes) if listing.complete and not out.guard_tripped else None
@@ -88,6 +98,51 @@ def same_listing(target: dict[str, Any], listing: Listing) -> bool:
     if not listing.complete or target["listing_hash"] is None:
         return False
     return bytes(target["listing_hash"]) == listing_hash({j.external_id: content_hash(j) for j in listing.items})
+
+
+def reappeared(target: dict[str, Any], job: SourceJob, old: dict[str, Any] | None) -> bool:
+    """The job is on the board again after it was closed, whatever date the source gives. That counts as an update.
+
+    If we don't know the job, its date tells: it was posted long before our last check, which didn't find it.
+    """
+    if old:
+        return old["status"] == "expired" and datetime.now(UTC) - old["expired_at"] >= AWAY
+    last_check = target["last_success_at"] if target["last_outcome"] != "partial" else None
+    return bool(last_check and job.posted_at and last_check - job.posted_at >= AWAY)
+
+
+def own_updates(jobs: list[SourceJob]) -> dict[str, datetime]:
+    """When each job was last updated, where that says something about the job: it was edited or posted again.
+
+    Left out are mass updates, when a company touches many jobs at once, and updates on the day a job was posted.
+    """
+    out: dict[str, datetime] = {}
+    batch: list[SourceJob] = []
+    dated = sorted((j for j in jobs if j.source_updated_at), key=lambda j: j.source_updated_at)
+    for job, following in zip_longest(dated, dated[1:]):
+        batch.append(job)
+        if following and following.source_updated_at - job.source_updated_at <= MASS_GAP:
+            continue
+        if len(batch) < MASS_UPDATE:
+            out |= {j.external_id: j.source_updated_at for j in batch
+                    if not j.posted_at or j.source_updated_at - j.posted_at >= timedelta(days=1)}  # fmt: skip
+        batch = []
+    return out
+
+
+async def note_updates(conn: AsyncConnection, target_id: int, jobs: list[SourceJob]) -> None:
+    """Keeps `refreshed_at` current, also for jobs whose facts stayed the same. A mass update leaves the date as it was."""
+    updates = own_updates(jobs)
+    if not updates:
+        return
+    cur = await conn.execute(
+        """UPDATE job_posting j SET refreshed_at = n.at FROM unnest(%s::text[], %s::timestamptz[]) AS n (external_id, at)
+           WHERE j.target_id = %s AND j.external_id = n.external_id AND (j.refreshed_at IS NULL OR j.refreshed_at < n.at)
+           RETURNING j.cluster_id""",
+        (list(updates), list(updates.values()), target_id),
+    )
+    if clusters := {r["cluster_id"] for r in await cur.fetchall() if r["cluster_id"]}:
+        await enqueue(conn, sorted(clusters))
 
 
 async def _save(conn: AsyncConnection, target: dict, n: NormalizedJob, digest: bytes, old: dict | None,

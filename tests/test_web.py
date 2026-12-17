@@ -1,5 +1,6 @@
 import asyncio
 import re
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -15,7 +16,6 @@ from tests.test_crawl import apply
 async def site(pool, board):
     async with pool.connection() as conn:
         await conn.execute("UPDATE company SET name = 'Acme', slug = 'acme'")
-        await conn.execute("UPDATE crawl_target SET last_success_at = now()")
     await apply(pool, board, listing(
         job("1", "Senior Backend Engineer", "Berlin, Germany", employment_type_raw="Full-time"),
         job("2", "Senior Backend Engineer", "Munich, Germany"),
@@ -23,6 +23,8 @@ async def site(pool, board):
         job("4", "Designer (Remote)", "EMEA"),
         job("5", "<script>alert(1)</script> Cook", "Paris, France"),
     ))  # fmt: skip
+    async with pool.connection() as conn:
+        await conn.execute("UPDATE crawl_target SET last_success_at = now()")
     search = Meilisearch()
     assert search.index == "jobs_test"
     await rebuild(pool, search)
@@ -120,6 +122,20 @@ async def test_mangled_links_still_work(site):
 async def test_titles_are_escaped(site):
     page = (await site.get("/companies/acme")).text
     assert "<script>alert" not in page and "&lt;script&gt;alert(1)" in page
+
+
+async def test_newest_puts_updated_jobs_first(site, board):
+    now = datetime.now(UTC)
+    nurse = job("3", "Nurse", "London, UK", source_updated_at=now - timedelta(hours=2, minutes=5))
+    cook = job("6", "Cook", "London, UK").model_copy(update={"posted_at": now - timedelta(hours=5)})
+    back = job("7", "Driver", "London, UK")  # an old date, but it wasn't there when the board was checked just now
+    await apply(site.pool, board, listing(nurse, cook, back, complete=False))
+    await drain(site.pool, site.search)
+    page = (await site.get("/jobs?place=london-gb&sort=newest")).text
+    assert titles(page) == ["Driver", "Nurse", "Cook"]
+    assert re.findall(r"updated (\d+ \w+ ago)", page) == ["1 minute ago", "2 hours ago"]
+    assert titles((await site.get("/companies/acme")).text)[:3] == ["Driver", "Nurse", "Cook"]
+    assert titles((await site.get("/jobs?place=london-gb&posted=1d")).text) == ["Cook"]  # the posted date alone
 
 
 async def test_closed_job_leaves_search(site, board):

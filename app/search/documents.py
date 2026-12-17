@@ -20,7 +20,8 @@ async def build(conn: AsyncConnection, cluster_ids: list[int]) -> list[dict[str,
              SELECT target_id, min(first_seen_at) AS at FROM job_posting
              WHERE target_id IN (SELECT target_id FROM job_posting WHERE cluster_id = ANY(%(ids)s)) GROUP BY target_id)
            SELECT j.id, j.cluster_id, j.is_canonical, j.title_raw, j.title_normalized, j.seniority::text, j.workplace::text,
-                  j.employment_types::text[], j.remote_scope, j.language, j.source_url, j.attribution, j.posted_at,
+                  j.employment_types::text[], j.remote_scope, j.language, j.source_url, j.attribution,
+                  j.posted_at, j.refreshed_at,
                   CASE WHEN j.first_seen_at > b.at THEN j.first_seen_at END AS found_at,
                   -- What a newly added board already had isn't news, unless it was just posted
                   CASE WHEN j.first_seen_at > b.at OR j.posted_at > j.first_seen_at - interval '2 days'
@@ -73,6 +74,7 @@ def _document(members: list[dict], places: dict[int, list[dict]], pay: dict[int,
     bands = [b for j in members for b in pay[j["id"]]]
     usd = [v for b in bands for v in (b["min_usd_year"], b["max_usd_year"]) if v]
     flags = {f for j in members for f in j["quality_flags"]}
+    dates = _dates(members)
     return {
         "id": main["cluster_id"],
         "job_id": main["id"],
@@ -98,7 +100,8 @@ def _document(members: list[dict], places: dict[int, list[dict]], pay: dict[int,
         "salary_max_usd_year": max(usd) if usd else None,
         "language": main["language"],
         "new_at": max(_seconds(j["new_at"]) for j in members),  # when something about this card was last new
-        **_dates(members),
+        **dates,
+        "fresh_at": max(dates["listed_at"], dates["updated_at"]),  # for the Newest order
         "quality": 1 if "evergreen" in flags else 2 if "location_unresolved" in flags else 3,
         "source": main["source_id"],
         "source_name": main["source_name"],
@@ -133,11 +136,15 @@ def _dates(members: list[dict]) -> dict[str, Any]:
 
     posted: the source says so. found: no date, but the job appeared after our first look at the board.
     unknown: it was already there when we first looked, so it gets no date and never counts as new.
+    updated_at: after that date, a job was updated (by itself, not in a mass update) or it came back. Otherwise 0.
     """
+    listed_at, date_kind = 0, "unknown"
     for kind, key in (("posted", "posted_at"), ("found", "found_at")):
         if dates := [j[key] for j in members if j[key]]:
-            return {"listed_at": int(max(dates).timestamp()), "date_kind": kind}
-    return {"listed_at": 0, "date_kind": "unknown"}
+            listed_at, date_kind = _seconds(max(dates)), kind
+            break
+    updated_at = max(_seconds(j["refreshed_at"]) for j in members)
+    return {"listed_at": listed_at, "date_kind": date_kind, "updated_at": updated_at if updated_at > listed_at else 0}
 
 
 def _ancestors(place: Place) -> list[int]:

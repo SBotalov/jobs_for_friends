@@ -35,7 +35,7 @@ LEASE = timedelta(hours=2)  # the first load takes a while
 MIN_SHARE = 0.5  # a file with less than half of the jobs we know isn't believed
 
 MEMBER_COLUMNS = """t.id, t.company_id, t.source_id, t.external_key, t.status, t.listing_hash, t.active_job_count,
-  t.adapter_config, c.name AS company_name, s.name AS source_name"""
+  t.last_success_at, t.last_outcome, t.adapter_config, c.name AS company_name, s.name AS source_name"""
 
 
 async def sync(pool: AsyncConnectionPool, client: PoliteClient, target: dict, rates: Rates, run_id: int,

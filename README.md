@@ -106,6 +106,9 @@ The Feedback button stores each message in the database, and the worker can send
 
 - Similar postings at one company (same title, level and workplace) share one row, with a link to each opening.
 - **My jobs:** a mark belongs to the row, so it stays when one opening closes and another with the same title opens. Title, company, place and link are kept with the mark, because closed jobs are deleted after 30 days. Each person can mark 5,000 jobs.
+- **Newest** goes by the date a job was posted or last updated, whichever is later, so a job that is posted again moves up. The **Posted** filter goes by the posted date alone. What counts as an update:
+  - The source says so. Only Greenhouse does. Left out are updates on the day the job was posted, and mass updates, when a company updates 10 or more jobs within seconds.
+  - The job reappears on its board, at any source: it was gone for a day or more, or it's new to us with a date from before our last check.
 - A hidden job stays in the results as a grey line with **Undo** for an hour, then it's left out. If it left at once, the next page would skip jobs.
 - **New** means that we first saw the job after the last look or the last message, whatever date the employer gave it. What a newly added board already had doesn't count, unless it was posted in the two days before. Another opening of a role is new only for searches whose place had none before.
 - **Alerts** come once a day per search, at the time of day it was turned on, and only if there is something new. Jobs that the person marked are left out. If Telegram or the search is down, the message comes later and nothing is lost. If someone blocks the bot, their alerts turn off and **My searches** says so.

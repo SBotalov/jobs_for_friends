@@ -47,7 +47,7 @@
         <summary>{{ c.openings }} openings</summary>
         <ul>
           {% for p in c.postings %}
-          <li><a href="{{ p.url }}" target="_blank" rel="nofollow noopener">{{ p.locations|join(' · ') or p.title }}</a>{% if p.title != c.main.title and p.locations %} {{ p.title }},{% endif %} {{ dated(p) }}</li>
+          <li><a href="{{ p.url }}" target="_blank" rel="nofollow noopener">{{ p.locations|join(' · ') or p.title }}</a>{% if p.title != c.main.title and p.locations %} {{ p.title }},{% endif %} {{ dated(p) }}{% if p.updated_at %}, updated {{ p.updated_at|ago }}{% endif %}</li>
           {% endfor %}
         </ul>
       </details>
@@ -56,7 +56,7 @@
     </td>
     {% if show_company %}<td>{% if c.company_slug %}<a href="/companies/{{ c.company_slug }}">{{ c.company_name }}</a>{% else %}{{ c.company_name }}{% endif %}</td>{% endif %}
     <td>{{ c.locations[:2]|join(' · ') }}{% if c.locations|length > 2 %} +{{ c.locations|length - 2 }} more{% endif %}</td>
-    <td class="posted">{% if mine %}{{ c.mark.marked_at|ago }}{% else %}{{ dated(c) }}<div class="via">via {{ c.source_name }}</div>{% endif %}</td>
+    <td class="posted">{% if mine %}{{ c.mark.marked_at|ago }}{% else %}{{ dated(c) }}{% if c.updated_at %}<div class="via">updated {{ c.updated_at|ago }}</div>{% endif %}<div class="via">via {{ c.source_name }}</div>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

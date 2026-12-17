@@ -150,7 +150,7 @@ async def search(backend: Meilisearch, query: SearchQuery, place: Place | None, 
 
 async def _search(backend: Meilisearch, query: SearchQuery, place: Place | None, matching: str,
                   without: list[str]) -> SearchResult:  # fmt: skip
-    sort = {"newest": ["listed_at:desc"], "pay": ["salary_max_usd_year:desc"]}.get(query.sort)
+    sort = {"newest": ["fresh_at:desc"], "pay": ["salary_max_usd_year:desc"]}.get(query.sort)
     base: dict[str, Any] = {"q": query.q, "matchingStrategy": matching}
     main = base | {"filter": filters(query, place) + without, "page": query.page, "hitsPerPage": PER_PAGE,
                    "facets": [*FACETS.values(), "countries"]}  # fmt: skip
