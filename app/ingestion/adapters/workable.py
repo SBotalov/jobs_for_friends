@@ -42,7 +42,7 @@ class Workable(Adapter):
             raise SchemaError(f"not a complete XML file: {exc}") from exc
         yield from found.values()
 
-    def parse(self, payload: Any) -> Listing:
+    def parse(self, payload: Any, key: str = "") -> Listing:
         """One employer. A job in several cities is one row per city, all with the same address."""
         jobs: dict[str, list[dict]] = {}
         for row in payload:

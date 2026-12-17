@@ -92,7 +92,7 @@ COUNTRY_ALIASES = {
     "netherlands": "NL", "the netherlands": "NL", "czech republic": "CZ", "turkey": "TR", "turkiye": "TR",
     "korea": "KR", "republic of korea": "KR", "uae": "AE", "viet nam": "VN", "deutschland": "DE", "espana": "ES",
     "italia": "IT", "osterreich": "AT", "schweiz": "CH", "suisse": "CH", "belgie": "BE", "belgique": "BE",
-    "polska": "PL", "sverige": "SE", "danmark": "DK", "norge": "NO", "suomi": "FI", "brasil": "BR",
+    "polska": "PL", "grand cayman": "KY", "sverige": "SE", "danmark": "DK", "norge": "NO", "suomi": "FI", "brasil": "BR",
     "republic of ireland": "IE", "hong kong sar": "HK", "taiwan": "TW", "russia": "RU", "ksa": "SA", "nederland": "NL",
 }  # fmt: skip
 COUNTRY_NAMES = {"US": "United States", "NL": "Netherlands", "CZ": "Czechia", "TR": "Türkiye"}

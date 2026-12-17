@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 from app.bot import Bot, BotError
@@ -19,16 +20,17 @@ from app.ingestion import crawl, housekeeping
 from app.ingestion.adapters import ADAPTERS
 from app.ingestion.http import PoliteClient
 from app.ingestion.rates import latest_rates, update_rates
-from app.ingestion.reconcile import take_down
+from app.ingestion.reconcile import set_hidden, take_down
 from app.normalize.gazetteer import REGIONS, gazetteer
 from app.normalize.job import NORMALIZER_VERSION
 from app.search.backend import Meilisearch
 from app.search.sync import drain, rebuild
 
-SOURCES = {  # documented public job-board APIs and feeds (01 §2.1)
+SOURCES = {  # public job-board APIs and feeds, and what their owners say about them (01 §2.1)
     "greenhouse": ("Greenhouse", "https://developers.greenhouse.io/job-board.html"),
     "lever": ("Lever", "https://github.com/lever/postings-api"),
     "ashby": ("Ashby", "https://developers.ashbyhq.com/docs/public-job-posting-api"),
+    "bamboohr": ("BambooHR", "https://www.bamboohr.com/legal/terms-of-service"),  # not documented; see the adapter
     "workable": ("Workable", "https://help.workable.com/hc/en-us/articles/4420464031767"),
 }
 
@@ -75,15 +77,16 @@ async def add_sources(conn) -> None:
         kind = "ats_feed" if ADAPTERS[sid].is_feed else "ats_api"
         await conn.execute(
             """INSERT INTO source (id, name, kind, legal_tier, enabled, default_delay_ms, terms_url)
-               VALUES (%s, %s, %s, 't0_documented', true, 1000, %s) ON CONFLICT (id) DO NOTHING""",
-            (sid, name, kind, terms),
+               VALUES (%s, %s, %s, %s, true, %s, %s) ON CONFLICT (id) DO NOTHING""",
+            (sid, name, kind, ADAPTERS[sid].legal_tier, ADAPTERS[sid].delay_ms, terms),
         )
 
 
-async def add_boards(conn, boards: list[tuple[str, str]], via: str) -> int:
+async def add_boards(conn, boards: list[tuple[str, str]], via: str, spread: timedelta = timedelta(0)) -> int:
+    """`spread`: the time over which the new boards get their first check. Without it, all of them are due at once."""
     added = 0
     await add_sources(conn)
-    for source, key in boards:
+    for i, (source, key) in enumerate(boards):
         adapter = ADAPTERS[source]
         known = "SELECT 1 FROM crawl_target WHERE source_id = %s AND external_key = %s"  # in any state, opted out too
         if await (await conn.execute(known, (source, key))).fetchone():
@@ -100,10 +103,19 @@ async def add_boards(conn, boards: list[tuple[str, str]], via: str) -> int:
             )).fetchone())["id"]  # fmt: skip
         await conn.execute(
             """INSERT INTO crawl_target (company_id, source_id, external_key, endpoint_url, host, status, tier, min_interval,
-                 adapter_config, discovered_via) VALUES (%s, %s, %s, %s, %s, 'active', 1, """
+                 adapter_config, discovered_via, next_crawl_at) VALUES (%s, %s, %s, %s, %s, 'active', 1, """
             + CURRENT_INTERVAL
-            + ", %s, %s)",
-            (company, source, key, url, host, "{}" if adapter.is_feed else '{"name_pending": true}', via),
+            + ", %s, %s, now() + %s)",
+            (
+                company,
+                source,
+                key,
+                url,
+                host,
+                "{}" if adapter.is_feed else '{"name_pending": true}',
+                via,
+                spread * i / len(boards),
+            ),
         )
         added += 1
     return added
@@ -120,7 +132,7 @@ async def add(args: argparse.Namespace) -> None:
             sys.exit(f"{source} is one file with every employer: add {source}:all")
         boards.append((source, key))
     async with make_pool() as pool, pool.connection() as conn:
-        print(f"added {await add_boards(conn, boards, 'manual')} boards")
+        print(f"added {await add_boards(conn, boards, 'manual', timedelta(hours=args.spread))} boards")
 
 
 async def remove(args: argparse.Namespace) -> None:
@@ -142,13 +154,45 @@ async def remove(args: argparse.Namespace) -> None:
     print(f"{args.board}: removed {n} jobs")
 
 
+async def switch_source(args: argparse.Namespace) -> None:
+    """Off: no more requests to this system, and its jobs leave the site. On: its boards are checked again."""
+    async with make_pool() as pool:
+        async with pool.connection() as conn:
+            cur = await conn.execute("UPDATE source SET enabled = %s WHERE id = %s", (args.state == "on", args.source))
+            if not cur.rowcount:
+                sys.exit(f"no source {args.source}")
+            if args.state == "on":
+                await conn.execute(
+                    "UPDATE crawl_target SET next_crawl_at = now() WHERE source_id = %s AND status = 'active'", (args.source,)
+                )
+        if args.state == "on":
+            print(f"{args.source} is on; its jobs come back as their boards are checked")
+            return
+        busy = "SELECT 1 FROM crawl_target WHERE source_id = %s AND lease_owner IS NOT NULL AND lease_expires_at > now() LIMIT 1"
+        for _ in range(60):  # a check that is still running would show its board's jobs again
+            async with pool.connection() as conn:
+                if not await (await conn.execute(busy, (args.source,))).fetchone():
+                    break
+            await asyncio.sleep(1)
+        async with pool.connection() as conn:
+            rows = await (await conn.execute("SELECT id FROM crawl_target WHERE source_id = %s", (args.source,))).fetchall()
+            n = await set_hidden(conn, [r["id"] for r in rows], True)
+        search = Meilisearch()
+        await drain(pool, search)
+        await search.aclose()
+    print(f"{args.source} is off: no more requests, and {n:,} jobs are hidden")
+
+
 async def import_seeds(args: argparse.Namespace) -> None:
     """Company lists from job-board-aggregator: CC BY-NC 4.0, for private use only (ADR-0016)."""
     boards: list[tuple[str, str]] = []
     per_source = args.limit // sum(not a.is_feed for a in ADAPTERS.values()) if args.limit else None
     for source in (a.source_id for a in ADAPTERS.values() if not a.is_feed):
-        keys = json.loads((Path(args.folder) / f"{source}_companies.json").read_text())
-        boards += [(source, k) for k in keys[:per_source]]
+        path = Path(args.folder) / f"{source}_companies.json"
+        if not path.exists():
+            print(f"no list for {source}")
+            continue
+        boards += [(source, k) for k in json.loads(path.read_text())[:per_source]]
     async with make_pool() as pool, pool.connection() as conn:
         added = await add_boards(conn, boards, "seed_list")
         print(f"added {added} boards; start the worker to crawl them")
@@ -327,10 +371,16 @@ def main() -> None:
     p = command("add", add, "add boards, e.g. greenhouse:stripe lever:palantir")
     p.add_argument("boards", nargs="*")
     p.add_argument("--file", help="one source:board per line")
+    p.add_argument(
+        "--spread", type=float, default=0, metavar="HOURS", help="spread the first checks of a long list over this time"
+    )
     p = command("remove", remove, "stop checking a board and take its jobs off the site")
     p.add_argument("board", help="source:board")
     p.add_argument("--reason", required=True)
     p.add_argument("--opt-out", action="store_true", help="the company asked for it; keeps the board out for good")
+    p = command("source", switch_source, "turn a whole system on or off; off also hides its jobs")
+    p.add_argument("source", choices=sorted(SOURCES))
+    p.add_argument("state", choices=["on", "off"])
     p = command("import-seeds", import_seeds, "add boards from a folder of *_companies.json lists")
     p.add_argument("folder")
     p.add_argument("--limit", type=int, help="total number of boards, split evenly between the sources")

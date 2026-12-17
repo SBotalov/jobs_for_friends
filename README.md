@@ -1,10 +1,10 @@
 # Jobs for friends
 
-A simple, fast search over open jobs from public company job boards: Greenhouse, Lever, Ashby and Workable. It looks like the 90s on purpose.
+A simple, fast search over open jobs from public company job boards: Greenhouse, Lever, Ashby, BambooHR and Workable. It looks like the 90s on purpose.
 
 - **Link-only.** Each row shows the facts a board's job list states (title, company, place, level, pay) and links to the original posting. Job descriptions are never stored or shown.
 - **Nothing is guessed.** Facts a source doesn't state are left out.
-- **Polite.** The crawler follows robots.txt, sends at most one request per second to a site, and says who it is.
+- **Polite.** The crawler follows robots.txt, sends at most one request per second to a site (BambooHR: one every two seconds for all its companies together), and says who it is.
 - **Fresh.** Every board is checked every 6 hours, and closed jobs disappear.
 - **My jobs.** Signed-in people can save jobs, mark them as applied and hide them, on all their devices.
 - **My searches.** They can save searches, see what is new in each, and get new jobs from a Telegram bot once a day.
@@ -46,6 +46,8 @@ Above 100 boards the crawler wants a contact address, so that site owners can re
 | `./dev aggctl add greenhouse:stripe` | Adds a board. The part after the colon is the name in the board's address. `workable:all` adds Workable, which is one file. |
 | `./dev aggctl import-seeds /data/seeds --limit 2000` | Adds boards from the company lists |
 | `./dev aggctl remove ashby:acme --reason "…" [--opt-out]` | Stops checking a board and takes its jobs off the site. A Workable company is `'workable:acme\|acme.com'` (without the backslash). |
+| `./dev aggctl add --file /data/list.txt --spread 12` | Adds a long list, one `source:board` per line, and spreads the first checks over 12 hours |
+| `./dev aggctl source bamboohr off` | Stops all requests to one system and hides its jobs. `on` brings them back as the boards are checked. |
 | `./dev aggctl schedule 6` | Sets how often every board is checked, in hours |
 | `./dev aggctl replay` | Re-processes the saved responses after a rule change, without new requests (about 20 minutes for all boards) |
 | `./dev aggctl reindex` | Rebuilds the search index from Postgres |
@@ -116,6 +118,9 @@ The `offsite` container encrypts each daily backup and attaches it to a release 
 - Each board is checked about every 6 hours. A job closes only when a complete list no longer contains it. If most of a board disappears at once, a second check must confirm it.
 - If a board can't be checked for 22 hours, its jobs are hidden. After a long break, jobs reappear as their boards are checked again.
 - **Workable** is one public file with the jobs of all its customers (`app/ingestion/feed.py`). It may be downloaded once an hour. It's saved compressed, read by a separate process that drops the descriptions, and then deleted. Each company in it is compared and closed like a board of its own.
+- **BambooHR** has no documented list for outsiders. The app reads the one behind each company's public careers page (`app/ingestion/adapters/bamboohr.py`). Read [BambooHR's terms](https://www.bamboohr.com/legal/terms-of-service) and decide for yourself before you add companies: they forbid copying content from the service with robots, address customers, and don't mention careers pages. `./dev aggctl source bamboohr off` stops everything.
+  - Every company has its own address there, so all of them share one pace, and a refusal by one is a break for all (`VENDORS` in `app/ingestion/http.py`). With checks every 6 hours there is room for about 8,000 companies.
+  - It gives no posting dates. What a company already had when it was added shows no date and comes last under **Newest**; later jobs show the day they were found.
 - Every country belongs to a geo zone; the map is in `app/normalize/gazetteer.py`.
 - A job that names no city or country gets the location "Remote", unless its source says hybrid or on site.
 - Other facts the source doesn't state are left out, never guessed. Filtering by level, workplace or type leaves out jobs that don't state it.

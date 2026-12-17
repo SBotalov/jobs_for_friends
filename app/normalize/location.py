@@ -77,6 +77,8 @@ def resolve_locations(raw: list[RawLocation]) -> LocationResult:
             parts = [(loc.text.strip(), [], next((m for m in ("remote", "hybrid", "onsite") if m in modes), None))]
         if loc.is_address:  # "Makati, Metro Manila, Philippines" is Makati; "Stockholm, NJ, United States" isn't in Sweden
             inside = [p for _, places, _ in parts for p in places if not loc.country or p.country == loc.country]
+            if not loc.country and len({p.country for p in inside}) > 1:  # "White River, Ontario" isn't the one in South Africa
+                inside = [p for p in inside if p.kind != "city"] or inside
             parts = [(loc.text, inside[:1], next((m for _, _, m in parts if m), None))]
         for text, places, mode in parts:
             if mode:

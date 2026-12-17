@@ -39,6 +39,11 @@ class Adapter:
     name: ClassVar[str]
     strip_fields: ClassVar[frozenset[str]] = frozenset()
     is_feed: ClassVar[bool] = False  # one download with the jobs of many employers (feed.py)
+    legal_tier: ClassVar[str] = "t0_documented"
+    delay_ms: ClassVar[int] = 1000  # between two requests to one site
+    redirect_is_gone: ClassVar[bool] = False  # it answers with a redirect where others say 404
+    checks_names: ClassVar[bool] = False  # its companies were picked without knowing their names, so agencies are left out here
+    checks_job_pages: ClassVar[bool] = True  # open a new board's first job pages, to see if the links work
 
     def listing_url(self, key: str) -> str:
         raise NotImplementedError
@@ -47,7 +52,8 @@ class Adapter:
         """Public page whose <title> holds the company's name, for lists that don't include it."""
         raise NotImplementedError
 
-    def parse(self, payload: Any) -> Listing:
+    def parse(self, payload: Any, key: str = "") -> Listing:
+        """`key` is the board's name, for lists that leave out the jobs' addresses."""
         raise NotImplementedError
 
     def employers(self, xml: IO[bytes]) -> Iterator[Employer]:

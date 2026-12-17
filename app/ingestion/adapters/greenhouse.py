@@ -17,7 +17,7 @@ class Greenhouse(Adapter):
     def board_page(self, key: str) -> str:
         return f"https://boards-api.greenhouse.io/v1/boards/{key}"
 
-    def parse(self, payload: Any) -> Listing:
+    def parse(self, payload: Any, key: str = "") -> Listing:
         if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
             raise SchemaError("expected an object with a 'jobs' list")
         listing = collect(payload["jobs"], self._job)

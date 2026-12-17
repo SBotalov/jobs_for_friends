@@ -11,7 +11,7 @@ from typing import Any
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
-from app.catalog.companies import free_slug, looks_internal
+from app.catalog.companies import free_slug, looks_internal, unwanted_employer
 from app.core.config import settings
 from app.ingestion import feed
 from app.ingestion.adapters import ADAPTERS
@@ -110,7 +110,8 @@ async def crawl(pool: AsyncConnectionPool, client: PoliteClient, target: dict[st
                               last_modified=fetched and fetched.last_modified)  # fmt: skip
             return outcome
         fetched = await client.get(adapter.listing_url(target["external_key"]), delay_ms=target["default_delay_ms"],
-                                   etag=target["http_etag"], last_modified=target["http_last_modified"], counter=counter)  # fmt: skip
+                                   etag=target["http_etag"], last_modified=target["http_last_modified"],
+                                   redirect_is_gone=adapter.redirect_is_gone, counter=counter)  # fmt: skip
         if fetched.status == 304:
             async with pool.connection() as conn:
                 await set_hidden(conn, [target["id"]], False, run_id)
@@ -119,14 +120,16 @@ async def crawl(pool: AsyncConnectionPool, client: PoliteClient, target: dict[st
             return "not_modified"
 
         payload = adapter.strip(_decode(fetched.body))
-        listing = adapter.parse(payload)
+        listing = adapter.parse(payload, target["external_key"])
         save_snapshot(target["source_id"], target["external_key"], payload)
         if looks_internal(target["external_key"], listing.company_name):
             raise NotForListing("an internal, referral, test or reposting board")
-        if target["last_success_at"] is None and await _links_are_dead(client, listing, counter):
+        if adapter.checks_job_pages and target["last_success_at"] is None and await _links_are_dead(client, listing, counter):
             raise NotForListing("the job pages return 404")
         if target["adapter_config"].get("name_pending"):
             name = _tidy(listing.company_name) or await _board_name(client, adapter, target, counter)
+            if adapter.checks_names and (reason := unwanted_employer(name or target["company_name"], "")):
+                raise NotForListing(reason)
             async with pool.connection() as conn:
                 target = await _set_name(conn, target, name)
         return await store(pool, target, listing, rates, run_id, started, counter, fetched.etag, fetched.last_modified)
@@ -176,7 +179,7 @@ async def replay(pool: AsyncConnectionPool, target_id: int, rates: Rates) -> str
     payload = load_snapshot(target["source_id"], target["external_key"])
     if payload is None:
         return None
-    listing = ADAPTERS[target["source_id"]].parse(payload)
+    listing = ADAPTERS[target["source_id"]].parse(payload, target["external_key"])
     listing.complete = False  # an old response says nothing about what is closed now
     async with pool.connection() as conn:
         known = await (await conn.execute(
@@ -309,7 +312,8 @@ async def _board_name(client: PoliteClient, adapter, target: dict, counter: Coun
 
 def parse_board_name(text: str) -> str | None:
     if text.startswith("{"):
-        return _tidy(json.loads(text).get("name"))
+        data = json.loads(text)
+        return _tidy(data.get("name") or (data.get("result") or {}).get("name"))  # Greenhouse, BambooHR
     m = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
     return _tidy(html.unescape(m[1])) if m else None
 

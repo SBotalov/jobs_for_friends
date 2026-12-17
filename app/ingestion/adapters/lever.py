@@ -24,7 +24,7 @@ class Lever(Adapter):
     def board_page(self, key: str) -> str:
         return f"https://jobs.lever.co/{key}"
 
-    def parse(self, payload: Any) -> Listing:
+    def parse(self, payload: Any, key: str = "") -> Listing:
         if not isinstance(payload, list):
             raise SchemaError("expected a list of postings")
         return collect(payload, self._job)

@@ -24,6 +24,20 @@ ROBOTS_RETRY = timedelta(hours=1)
 MAX_BACKOFF = timedelta(hours=6)
 RETRY_DELAYS = (2, 8)
 
+# Systems where every company has an address of its own. All of them share one pace and one break after a refusal;
+# otherwise we would ask the vendor for as many pages at once as it has customers. Domain -> milliseconds per request.
+VENDORS = {"bamboohr.com": 2000}
+
+
+def vendor_of(host: str) -> str | None:
+    return next((v for v in VENDORS if host == v or host.endswith(f".{v}")), None)
+
+
+def pace_key(host: str) -> str:
+    """The row of crawl_host that holds the pace for this host."""
+    vendor = vendor_of(host)
+    return f"cluster:{vendor}" if vendor else host
+
 
 class FetchError(Exception):
     outcome = "network_error"
@@ -88,7 +102,8 @@ class PoliteClient:
         await self._http.aclose()
 
     async def get(self, url: str, *, delay_ms: int, etag: str | None = None, last_modified: str | None = None,
-                  accept: str = "application/json", counter: Counter | None = None) -> Fetched:  # fmt: skip
+                  accept: str = "application/json", redirect_is_gone: bool = False,
+                  counter: Counter | None = None) -> Fetched:  # fmt: skip
         counter = counter if counter is not None else Counter()
         host = urlsplit(url).hostname or ""
         headers = {"Accept": accept}
@@ -96,13 +111,13 @@ class PoliteClient:
             headers["If-None-Match"] = etag
         if last_modified:
             headers["If-Modified-Since"] = last_modified
-        async with self._locks.setdefault(host, asyncio.Lock()):  # one request in flight per host
+        async with self._locks.setdefault(pace_key(host), asyncio.Lock()):  # one request in flight per host or vendor
             await self._ensure_host(host, delay_ms)
             if not await self._allowed(host, url, counter):
                 raise RobotsDisallowed(f"robots.txt of {host} does not allow {url}")
             for attempt in range(len(RETRY_DELAYS) + 1):
                 try:
-                    return await self._once(host, url, headers, counter)
+                    return await self._once(host, url, headers, counter, redirect_is_gone)
                 except (Timeout, HttpError, FetchError) as exc:
                     transient = type(exc) in (Timeout, FetchError) or (type(exc) is HttpError and (exc.status or 0) >= 500)
                     if not transient or attempt == len(RETRY_DELAYS):
@@ -145,7 +160,7 @@ class PoliteClient:
             except httpx.HTTPError as exc:
                 raise FetchError(f"{type(exc).__name__}: {exc}") from exc
 
-    async def _once(self, host: str, url: str, headers: dict, counter: Counter) -> Fetched:
+    async def _once(self, host: str, url: str, headers: dict, counter: Counter, redirect_is_gone: bool) -> Fetched:
         await self._wait_for_slot(host)
         counter.requests += 1
         try:
@@ -157,33 +172,40 @@ class PoliteClient:
                         raise HttpError(f"body larger than {MAX_BODY} bytes", r.status_code)
                     chunks.append(chunk)
                 counter.bytes += r.num_bytes_downloaded
-                await self._check(host, r)
+                await self._check(host, r, redirect_is_gone)
                 return Fetched(r.status_code, b"".join(chunks), r.headers.get("etag"), r.headers.get("last-modified"))
         except httpx.TimeoutException as exc:
             raise Timeout(f"timeout: {url}") from exc
         except httpx.HTTPError as exc:
             raise FetchError(f"{type(exc).__name__}: {exc}") from exc
 
-    async def _check(self, host: str, r: httpx.Response) -> None:
+    async def _check(self, host: str, r: httpx.Response, redirect_is_gone: bool = False) -> None:
         s = r.status_code
         if s in (200, 304):
-            await self._execute("UPDATE crawl_host SET consecutive_429 = 0 WHERE host = %s AND consecutive_429 > 0", host)
+            await self._execute("UPDATE crawl_host SET consecutive_429 = 0 WHERE host = %s AND consecutive_429 > 0",
+                                pace_key(host))  # fmt: skip
             return
         if s == 429 or (s == 503 and "retry-after" in r.headers):
             await self._back_off(host, r.headers.get("retry-after"))
             raise RateLimited(f"HTTP {s}", s)
         if r.headers.get("cf-mitigated") == "challenge" or s in (401, 403):
+            if vendor_of(host):  # it may mean all its companies: take a break that grows, instead of asking each of them
+                await self._back_off(host, None)
             raise Blocked(f"HTTP {s}", s)
-        if s in (404, 410):
+        if s in (404, 410) or (redirect_is_gone and s in (301, 302, 303, 307, 308)):
             raise Gone(f"HTTP {s}", s)
         raise HttpError(f"HTTP {s}", s)
 
     # --- politeness state, shared through Postgres -------------------------------------------------
 
     async def _ensure_host(self, host: str, delay_ms: int) -> None:
-        await self._execute(
-            "INSERT INTO crawl_host (host, crawl_delay_ms) VALUES (%s, %s) ON CONFLICT (host) DO NOTHING", host, delay_ms
-        )
+        insert = "INSERT INTO crawl_host (host, crawl_delay_ms) VALUES (%s, %s) ON CONFLICT (host) DO NOTHING"
+        await self._execute(insert, host, delay_ms)
+        if vendor := vendor_of(host):
+            await self._execute(insert, pace_key(host), VENDORS[vendor])
+            await self._execute(
+                "UPDATE crawl_host SET cluster_key = %s WHERE host = %s AND cluster_key IS NULL", pace_key(host), host
+            )
 
     async def _wait_for_slot(self, host: str) -> None:
         async with self._pool.connection() as conn:
@@ -194,11 +216,11 @@ class PoliteClient:
                    UPDATE crawl_host h SET next_allowed_at = slot.send_at + make_interval(secs => h.crawl_delay_ms / 1000.0)
                    FROM slot WHERE h.host = slot.host
                    RETURNING extract(epoch FROM slot.send_at - now())::float AS wait""",
-                (host,),
+                (pace_key(host),),
             )
             wait = (await cur.fetchone())["wait"]
         if wait > 120:  # backing off: give the target back to the scheduler instead of holding it
-            raise RateLimited(f"{host} is backing off for {wait:.0f}s")
+            raise RateLimited(f"{pace_key(host)} is backing off for {wait:.0f}s")
         if wait > 0:
             await self._sleep(wait)
 
@@ -209,7 +231,7 @@ class PoliteClient:
                  backoff_until = now() + LEAST(%s::interval,
                    COALESCE(make_interval(secs => %s), make_interval(mins => (2 ^ LEAST(consecutive_429 + 1, 9))::int)))
                WHERE host = %s""",
-            MAX_BACKOFF, seconds, host,
+            MAX_BACKOFF, seconds, pace_key(host),
         )  # fmt: skip
 
     async def _allowed(self, host: str, url: str, counter: Counter) -> bool:
@@ -231,6 +253,7 @@ class PoliteClient:
             )).fetchone()  # fmt: skip
         if row and row["robots_expires_at"] and row["robots_expires_at"] > now:
             return row["robots_expires_at"], *_interpret(row["robots_status"], row["robots_txt"])
+        await self._wait_for_slot(host)
         counter.requests += 1
         status, text = 0, None
         try:
@@ -246,10 +269,14 @@ class PoliteClient:
         robots_delay = int((rules.crawl_delay(settings().user_agent) or 0) * 1000) if rules else 0
         await self._execute(
             """UPDATE crawl_host SET robots_txt = %s, robots_status = %s, robots_fetched_at = now(),
-                 robots_expires_at = %s, crawl_delay_ms = GREATEST(crawl_delay_ms, %s), updated_at = now(),
+                 robots_expires_at = %s, updated_at = now() WHERE host = %s""",
+            text, status, expires, host,
+        )  # fmt: skip
+        await self._execute(
+            """UPDATE crawl_host SET crawl_delay_ms = GREATEST(crawl_delay_ms, %s),
                  next_allowed_at = GREATEST(next_allowed_at, now() + make_interval(secs => GREATEST(crawl_delay_ms, %s) / 1000.0))
                WHERE host = %s""",
-            text, status, expires, robots_delay, robots_delay, host,
+            robots_delay, robots_delay, pace_key(host),
         )  # fmt: skip
         return expires, rules, allow_all
 
