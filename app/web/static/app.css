@@ -94,11 +94,31 @@ td { padding: 6px 8px; vertical-align: top; border-bottom: 1px solid var(--face)
 .job-title details { margin-top: 2px; }
 .job-title summary { padding: 2px 0; }
 .job-title li { padding: 3px 0 3px 14px; }
+/* Flat toolbar buttons: an edge appears under the mouse, and a pressed one stays pressed. */
+.marks { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin: 3px 0 0 -7px; color: var(--soft); font-size: 13px; }
+.marks > span { padding-left: 7px; }
+.marks.htmx-request { opacity: .5; }
+.flat { min-height: 24px; padding: 2px 7px; font-size: 13px; color: var(--soft); background: none; box-shadow: none; }
+.flat:hover { color: #000; box-shadow: inset 1px 1px var(--face), inset -1px -1px var(--shadow); }
+.flat.on, .flat:active { color: #000; background: #f1efea; box-shadow: inset 1px 1px var(--shadow), inset -1px -1px var(--face); }
+.jobs:not(.mine) tr:has(.is-hidden) :is(.facts, details, .via) { display: none; }
+.jobs:not(.mine) tr:has(.is-hidden) :is(a, td) { color: var(--shadow); font-weight: 400; }
+.save-search, .alert { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.save-search.htmx-request, .alert.htmx-request { opacity: .5; }
+.alert [role=alert] { flex: 1 1 220px; }
+button.on { box-shadow: var(--sunken); background: #f1efea; }
+.searches th:nth-last-child(n) { width: auto; }
+.searches th:first-child { width: 50%; }
+.searches form button { flex: none; }
+.searches form { display: flex; gap: 8px; margin: 6px 0; max-width: 460px; }
 .pager { display: flex; gap: 10px; align-items: center; margin: 10px 0; }
 
 .login { width: min(340px, 100%); margin: 30px auto; padding: 14px; box-shadow: var(--raised); }
 .login > * + * { margin-top: 10px; }
+.login form > * + * { margin-top: 10px; }
 .login input { margin-top: 2px; }
+.wide { width: 100%; min-height: 34px; }
+details form p { margin-top: 10px; }
 .letters { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
 .letters a { min-width: 28px; text-align: center; }
 .letters a[aria-current] { box-shadow: var(--sunken); font-weight: bold; }
@@ -115,12 +135,15 @@ code { overflow-wrap: anywhere; }
   textarea { font-size: 16px; }  /* smaller text makes iPhones zoom in */
   .toolbar button { min-height: 34px; }
   fieldset label:not(.stacked), .links li { min-height: 30px; }
+  .flat { min-height: 34px; }
 }
 @media (max-width: 600px) {
   .jobs, .jobs tbody, .jobs tr, .jobs td { display: block; }
   .jobs thead { display: none; }
-  .jobs tr { padding: 7px 8px; border-bottom: 1px solid var(--shadow); }
+  .jobs tr { display: flex; flex-direction: column; align-items: flex-start; padding: 7px 8px; border-bottom: 1px solid var(--shadow); }
   .jobs td { padding: 1px 0; border: 0; }
+  .jobs .job-title { display: contents; }
+  .marks { order: 1; }  /* below the company, place and date */
   .via { display: inline; margin-left: 6px; }
   .sort { margin-left: 0; }
 }

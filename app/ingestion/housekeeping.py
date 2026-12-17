@@ -6,6 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
+from app.accounts import delete_expired_sessions
 from app.ingestion.reconcile import set_hidden
 
 log = logging.getLogger(__name__)
@@ -58,5 +59,6 @@ async def run(pool: AsyncConnectionPool) -> None:
         hidden = await hide_unverified(conn)
     async with pool.connection() as conn:
         deleted = await delete_old(conn)
+        await delete_expired_sessions(conn)
     if hidden or deleted:
         log.info("housekeeping: hidden=%d deleted=%d", hidden, deleted)

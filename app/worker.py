@@ -8,6 +8,8 @@ import signal
 import socket
 from datetime import UTC, date, datetime
 
+from app import my_searches
+from app.bot import Bot
 from app.core.config import settings
 from app.core.db import make_pool
 from app.feedback import Slack, deliver
@@ -96,6 +98,10 @@ async def main() -> None:
             if slack:
                 await deliver(pool, slack)
 
+        bot = Bot(settings().telegram_bot_token) if settings().has_alerts else None
+        if not bot:
+            log.warning("job alerts are off: the bot's token isn't set yet (./dev alerts)")
+
         await search.configure()
         log.info("worker started")
         async with asyncio.TaskGroup() as tg:
@@ -103,6 +109,9 @@ async def main() -> None:
             tg.create_task(every(5, stop, "search sync", sync))
             tg.create_task(every(600, stop, "housekeeping", upkeep))
             tg.create_task(every(5, stop, "feedback", feedback))
+            if bot:
+                tg.create_task(every(60, stop, "alerts", lambda: my_searches.send_alerts(pool, bot, search)))
+                tg.create_task(every(1, stop, "bot", lambda: my_searches.listen(pool, bot)))
         if running:
             log.info("finishing %d crawls", len(running))
             _, unfinished = await asyncio.wait(running, timeout=15)
@@ -112,8 +121,9 @@ async def main() -> None:
             await crawl.release(pool, WORKER_ID)
         await client.aclose()
         await search.aclose()
-        if slack:
-            await slack.aclose()
+        for optional in (slack, bot):
+            if optional:
+                await optional.aclose()
     log.info("worker stopped")
 
 

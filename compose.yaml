@@ -87,6 +87,10 @@ services:
     command: python -m app.serve
     environment:
       <<: *settings
+      SITE_HOST: ${SITE_HOST:-}
+      TELEGRAM_CLIENT_ID: ${TELEGRAM_CLIENT_ID:-}
+      TELEGRAM_CLIENT_SECRET: ${TELEGRAM_CLIENT_SECRET:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       SITE_PASSWORD: ${SITE_PASSWORD:-}
       SESSION_SECRET: ${SESSION_SECRET:-}
     volumes:
@@ -110,6 +114,8 @@ services:
       <<: *settings
       SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
       SLACK_FEEDBACK_CHANNEL: ${SLACK_FEEDBACK_CHANNEL:-}
+      SITE_HOST: ${SITE_HOST:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
     depends_on: *ready
     stop_grace_period: 40s  # it finishes the boards it is checking
 

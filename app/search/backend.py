@@ -11,7 +11,7 @@ INDEX_SETTINGS = {
     "searchableAttributes": ["title", "title_normalized", "company_name", "locations"],
     "filterableAttributes": [
         "seniority", "employment_types", "workplace", "zones", "place_ids", "countries", "company_slug",
-        "has_salary", "salary_max_usd_year", "listed_at", "source",
+        "has_salary", "salary_max_usd_year", "listed_at", "source", "id", "new_at",
     ],
     "sortableAttributes": ["listed_at", "salary_max_usd_year"],
     "rankingRules": ["sort", "words", "typo", "proximity", "attribute", "quality:desc", "exactness", "listed_at:desc"],
@@ -51,8 +51,8 @@ class Meilisearch:
             raise SearchUnavailable(f"{type(exc).__name__}: {exc}") from exc
         return r.json()
 
-    async def wait(self, task: dict) -> None:
-        for _ in range(600):
+    async def wait(self, task: dict, seconds: int = 60) -> None:
+        for _ in range(seconds * 10):
             t = await self._call("GET", f"/tasks/{task['taskUid']}")
             if t["status"] == "succeeded":
                 return
@@ -62,7 +62,7 @@ class Meilisearch:
         raise SearchUnavailable(f"task {task['taskUid']} did not finish in time")
 
     async def configure(self) -> None:
-        await self.wait(await self._call("PATCH", f"/indexes/{self.index}/settings", INDEX_SETTINGS))
+        await self.wait(await self._call("PATCH", f"/indexes/{self.index}/settings", INDEX_SETTINGS), 900)
 
     async def upsert(self, docs: list[dict]) -> dict:
         return await self._call("POST", f"/indexes/{self.index}/documents?primaryKey=id", docs)

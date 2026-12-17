@@ -13,15 +13,35 @@
 {% if f.list %}<div class="facts">{{ f.list|join(' · ') }}</div>{% endif %}
 {% endmacro %}
 
-{% macro job_table(cards, show_company=True) %}
-<table class="jobs">
-  <caption class="sr">Open jobs. Each job opens on the company's site in a new tab.</caption>
-  <thead><tr><th scope="col">Job</th>{% if show_company %}<th scope="col">Company</th>{% endif %}<th scope="col">Location</th><th scope="col">Posted</th></tr></thead>
-  <tbody>
+{# The buttons belong to the empty form at the end of base.html, because the results are inside the search form. #}
+{% macro mark_button(job, kind, to, label, hint, on=False) %}
+<button type="submit" form="mark" formaction="/jobs/{{ job }}/mark" hx-post="/jobs/{{ job }}/mark" name="state" value="{{ to }}" id="{{ kind }}-{{ job }}" class="flat{% if on %} on{% endif %}" title="{{ hint }}" aria-describedby="job-{{ job }}">{{ label }}</button>
+{% endmacro %}
+
+{% macro marks(job, state, gone=False, full=False) %}
+<div class="marks{% if state == 'hidden' %} is-hidden{% endif %}">
+{% if full %}<span role="alert">You have marked {{ MAX_MARKS|n }} jobs, and we can't keep more. Remove some under My jobs first.</span>
+{% elif gone %}<span role="status">Removed.</span>
+{% elif state == 'hidden' %}<span>Hidden</span> {{ mark_button(job, 'hide', 'none', 'Undo', 'Show this job in my results again') }}
+{% else %}
+{% if state == 'saved' %}{{ mark_button(job, 'save', 'none', '✓ Saved', 'Remove it from my saved jobs', True) }}{% else %}{{ mark_button(job, 'save', 'saved', 'Save', 'Keep it under My jobs') }}{% endif %}
+{% if state == 'applied' %}{{ mark_button(job, 'apply', 'none', '✓ Applied', 'I have not applied after all', True) }}{% else %}{{ mark_button(job, 'apply', 'applied', 'I applied', 'Remember that I applied') }}{% endif %}
+{{ mark_button(job, 'hide', 'hidden', 'Hide', 'Leave it out of my results') }}
+{% endif %}
+</div>
+{% endmacro %}
+
+{# mine: one of the lists under My jobs, where the last column says when the job was marked #}
+{% macro job_table(cards, show_company=True, mine='') %}
+<table class="jobs{% if mine %} mine{% endif %}">
+  <caption class="sr">{{ STATES[mine] if mine else 'Open' }} jobs. Each job opens on the company's site in a new tab.</caption>
+  <thead><tr><th scope="col">Job</th>{% if show_company %}<th scope="col">Company</th>{% endif %}<th scope="col">Location</th><th scope="col">{{ STATES[mine] if mine else 'Posted' }}</th></tr></thead>
+  <tbody hx-target="closest .marks" hx-select="unset" hx-swap="outerHTML" hx-params="state" hx-sync="closest tr:drop" hx-indicator="closest .marks">
   {% for c in cards %}
   <tr>
-    <td class="job-title"><a href="{{ c.main.url }}" target="_blank" rel="nofollow noopener" {% if c.language and c.language != 'en' %}lang="{{ c.language }}"{% endif %}>{{ c.main.title }}</a>
+    <td class="job-title"><a href="{{ c.main.url }}" target="_blank" rel="nofollow noopener" {% if c.mark %}id="job-{{ c.mark.job_id }}" {% endif %}{% if c.language and c.language != 'en' %}lang="{{ c.language }}"{% endif %}>{{ c.main.title }}</a>
       {{ facts(c) }}
+      {% if c.closed %}<div class="facts"><strong>Closed.</strong>{% if c.again_url %} The company has <a href="{{ c.again_url }}">the same job open</a>.{% endif %}</div>{% endif %}
       {% if c.openings > 1 %}
       <details>
         <summary>{{ c.openings }} openings</summary>
@@ -32,10 +52,11 @@
         </ul>
       </details>
       {% endif %}
+      {% if c.mark %}{{ marks(c.mark.job_id, c.mark.state) }}{% endif %}
     </td>
-    {% if show_company %}<td><a href="/companies/{{ c.company_slug }}">{{ c.company_name }}</a></td>{% endif %}
+    {% if show_company %}<td>{% if c.company_slug %}<a href="/companies/{{ c.company_slug }}">{{ c.company_name }}</a>{% else %}{{ c.company_name }}{% endif %}</td>{% endif %}
     <td>{{ c.locations[:2]|join(' · ') }}{% if c.locations|length > 2 %} +{{ c.locations|length - 2 }} more{% endif %}</td>
-    <td class="posted">{{ dated(c) }}<div class="via">via {{ c.source_name }}</div></td>
+    <td class="posted">{% if mine %}{{ c.mark.marked_at|ago }}{% else %}{{ dated(c) }}<div class="via">via {{ c.source_name }}</div>{% endif %}</td>
   </tr>
   {% endfor %}
   </tbody>

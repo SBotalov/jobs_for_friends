@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}My account{% endblock %}
+{% block heading %}My account - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="page"><div class="panel prose">
+  <p>You are signed in with Telegram as <strong>{{ user.name }}</strong>{% if user.username %} (@{{ user.username }}){% endif %}.</p>
+  <form action="/logout" method="post"><button type="submit">Sign out</button></form>
+  <h2>What we keep</h2>
+  <p>Your Telegram ID, name and username, when you first signed in ({{ user.created_at.day }} {{ user.created_at.strftime('%b %Y') }}), when you last did, the jobs you put under <a href="/my-jobs">My jobs</a>, and <a href="/my-searches">your searches</a>.</p>
+  <details>
+    <summary>Delete my account</summary>
+    <form action="/account/delete" method="post">
+      <p>This removes your account, your jobs and your searches from the site at once, and from our backups within 14 days. It can't be undone.</p>
+      <p><button type="submit">Delete my account</button></p>
+    </form>
+  </details>
+</div></div>
+{% endblock %}

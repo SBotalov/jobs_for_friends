@@ -7,7 +7,9 @@
 #   ./dev status        what is running
 #   ./dev logs [name]   follow the logs: web, worker, postgres or meilisearch
 #   ./dev aggctl ...    the app's own commands, such as ./dev aggctl status
-#   ./dev password      the address and password for friends (./dev password new: change it, everyone signs in again)
+#   ./dev telegram      let people sign in with Telegram: asks for the bot's Client ID and Client Secret
+#   ./dev alerts        let the Telegram bot send job alerts: asks for the bot's token
+#   ./dev password      the address and the shared password (new: change it; off: only Telegram from now on)
 #   ./dev slack         connect the Feedback button to Slack
 #   ./dev psql          open the database
 #   ./dev backup        back up the database now (it also happens once a day)
@@ -46,7 +48,40 @@ set_env() { # name, value
   printf '%s=%s\n' "$1" "$2" >>.env
 }
 
+telegram() {
+  local host id secret
+  host=$(sed -n 's/^SITE_HOST=//p' .env)
+  [[ -n $host ]] || { echo "Put the site's address in .env first, as SITE_HOST." >&2; exit 1; }
+  echo "In @BotFather's app (the Open button), choose your bot > Login Widget. If it offers"
+  echo "\"Switch to OpenID Connect Login\", press that first. Then add the site and the redirect address:"
+  echo "  https://$host"
+  echo "  https://$host/login/telegram/callback"
+  echo "The same page shows the Client ID and the Client Secret."
+  read -rp "Client ID: " id
+  [[ $id =~ ^[0-9]+$ ]] || { echo "The Client ID is a number. Nothing was saved." >&2; exit 1; }
+  read -rsp "Client Secret (it stays invisible): " secret; echo
+  [[ $secret =~ ^[^[:space:]\'\"\\]{8,}$ ]] || { echo "That doesn't look like a Client Secret. Nothing was saved." >&2; exit 1; }
+  set_env TELEGRAM_CLIENT_ID "$id"
+  set_env TELEGRAM_CLIENT_SECRET "'$secret'"
+  up
+  echo "Now sign in with Telegram at https://$host. If that works, ./dev password off removes the shared password."
+}
+
+password_off() {
+  grep -q '^TELEGRAM_CLIENT_SECRET=.' .env || { echo "Run ./dev telegram first, or nobody can sign in." >&2; exit 1; }
+  local people; people=$(docker compose exec -T postgres psql -U jobs -Atc "SELECT count(*) FROM app_user" jobs)
+  (( people > 0 )) || { echo "Nobody has signed in with Telegram yet. Try it yourself first; the password stays on." >&2; exit 1; }
+  set_env SITE_PASSWORD ""
+  up >/dev/null
+  echo "The shared password is off. Everyone signs in with Telegram."
+}
+
 password() {
+  if [[ ${1:-} == off ]]; then password_off; return; fi
+  if [[ ${1:-} != new ]] && grep -q '^TELEGRAM_CLIENT_SECRET=.' .env && ! grep -q '^SITE_PASSWORD=.' .env; then
+    echo "https://$(sed -n 's/^SITE_HOST=//p' .env) has no shared password: everyone signs in with Telegram."
+    return
+  fi
   if [[ ${1:-} == new ]] || ! grep -q '^SITE_PASSWORD=.' .env; then
     local letters; letters=$(openssl rand -base64 96 | tr -dc 'a-hjkmnp-z2-9')
     (( ${#letters} >= 12 )) || { echo "please try again" >&2; exit 1; }
@@ -85,6 +120,11 @@ case "$command" in
   slack) # runs as the owner of .env, so that it can save the token there
     docker compose run --rm --no-deps --user 0 --volume "$PWD/.env:/app/.env" worker aggctl slack
     docker compose up -d --no-deps worker ;;
+  alerts) # like slack
+    docker compose build -q migrate
+    docker compose run --rm --no-deps --user 0 --volume "$PWD/.env:/app/.env" worker aggctl alerts
+    up ;;
+  telegram) telegram ;;
   password) password "$@" ;;
   backup) docker compose exec -T backup sh /backup.sh now ;;
   restore) restore "$@" ;;
@@ -94,5 +134,5 @@ case "$command" in
     docker compose exec postgres psql -U jobs -Atc "SELECT 1 FROM pg_database WHERE datname = 'jobs_test'" | grep -q 1 ||
       docker compose exec postgres createdb -U jobs jobs_test
     docker compose run --rm --build test ${@:+pytest -p no:cacheprovider "$@"} ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
 esac

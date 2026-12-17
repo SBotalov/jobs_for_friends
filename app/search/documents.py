@@ -1,6 +1,7 @@
 """Builds one card per group of postings. The search index stores these; company pages build them straight from Postgres."""
 
 from collections import defaultdict
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -21,6 +22,9 @@ async def build(conn: AsyncConnection, cluster_ids: list[int]) -> list[dict[str,
            SELECT j.id, j.cluster_id, j.is_canonical, j.title_raw, j.title_normalized, j.seniority::text, j.workplace::text,
                   j.employment_types::text[], j.remote_scope, j.language, j.source_url, j.attribution, j.posted_at,
                   CASE WHEN j.first_seen_at > b.at THEN j.first_seen_at END AS found_at,
+                  -- What a newly added board already had isn't news, unless it was just posted
+                  CASE WHEN j.first_seen_at > b.at OR j.posted_at > j.first_seen_at - interval '2 days'
+                       THEN j.first_seen_at END AS new_at,
                   j.salary_min_usd_year, j.salary_max_usd_year, j.quality_flags, j.target_id, j.source_id,
                   c.id AS company_id, c.slug AS company_slug, c.name AS company_name, s.name AS source_name
            FROM job_posting j JOIN company c ON c.id = j.company_id JOIN source s ON s.id = j.source_id
@@ -65,7 +69,7 @@ def _document(members: list[dict], places: dict[int, list[dict]], pay: dict[int,
             where.append([*map(str, _ancestors(place)), *zones_of(place)] if place else [])
         labels |= dict.fromkeys(own)
         postings.append({"id": j["id"], "title": j["title_raw"], "locations": own, "where": where,
-                         "url": j["source_url"], **_dates([j])})  # fmt: skip
+                         "url": j["source_url"], "new_at": _seconds(j["new_at"]), **_dates([j])})  # fmt: skip
     bands = [b for j in members for b in pay[j["id"]]]
     usd = [v for b in bands for v in (b["min_usd_year"], b["max_usd_year"]) if v]
     flags = {f for j in members for f in j["quality_flags"]}
@@ -93,12 +97,35 @@ def _document(members: list[dict], places: dict[int, list[dict]], pay: dict[int,
         "salary_min_usd_year": min(usd) if usd else None,
         "salary_max_usd_year": max(usd) if usd else None,
         "language": main["language"],
+        "new_at": max(_seconds(j["new_at"]) for j in members),  # when something about this card was last new
         **_dates(members),
         "quality": 1 if "evergreen" in flags else 2 if "location_unresolved" in flags else 3,
         "source": main["source_id"],
         "source_name": main["source_name"],
         "target_id": main["target_id"],
     }
+
+
+def card(doc: dict[str, Any], place: Place | None = None, zones: list[str] | None = None) -> dict[str, Any]:
+    """Puts the postings and locations that match the filters first, so the card links to what the visitor asked for."""
+    wanted = {str(place.id)} if place else set()
+    wanted |= set(zones or ())
+
+    def misses(where: list[str]) -> int:
+        return -len(wanted.intersection(where))
+
+    postings = []
+    for p in doc["postings"]:
+        pairs = sorted(zip(p["locations"], p["where"], strict=True), key=lambda pair: misses(pair[1])) if wanted else None
+        best = misses(pairs[0][1]) if pairs else 0
+        postings.append((best, p | {"locations": [label for label, _ in pairs]} if pairs else p))
+    postings = [p for _, p in sorted(postings, key=lambda x: x[0])]
+    locations = list(dict.fromkeys(loc for p in postings for loc in p["locations"]))
+    return doc | {"postings": postings, "main": postings[0], "locations": locations}
+
+
+def _seconds(when: datetime | None) -> int:
+    return int(when.timestamp()) if when else 0
 
 
 def _dates(members: list[dict]) -> dict[str, Any]:

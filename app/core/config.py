@@ -32,13 +32,30 @@ class Settings(BaseSettings):
     slack_bot_token: str = ""
     slack_feedback_channel: str = ""  # the channel's ID, such as C0123456789
 
-    # Visitors from the internet need this password (app/web/access.py). Without both, the site is only on this machine.
+    # Visitors from the internet sign in with Telegram, or with one shared password (app/web/access.py). Without either,
+    # the site is only on this machine.
+    site_host: str = ""  # the address without https://
+    telegram_client_id: str = ""  # from @BotFather; ./dev telegram asks for both
+    telegram_client_secret: str = ""
+    telegram_bot_token: str = ""  # for job alerts; ./dev alerts asks for it
     site_password: str = ""
     session_secret: str = ""
 
     @property
-    def is_public(self) -> bool:
+    def has_telegram(self) -> bool:
+        return bool(self.site_host and self.telegram_client_id and self.telegram_client_secret)
+
+    @property
+    def has_alerts(self) -> bool:
+        return bool(self.site_host and self.telegram_bot_token)
+
+    @property
+    def has_password(self) -> bool:
         return len(self.site_password) >= 12 and len(self.session_secret) >= 32
+
+    @property
+    def is_public(self) -> bool:
+        return self.has_telegram or self.has_password
 
     @property
     def dsn(self) -> str:

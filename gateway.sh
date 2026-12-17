@@ -4,7 +4,7 @@
 #   bash gateway.sh close   take it off the internet again
 #
 # It starts one small container next to Traefik that passes connections on to the file .socket/web.sock, where the
-# website asks for the password. It has no other access to this server, and Traefik and the other sites aren't touched.
+# website asks visitors to sign in. It has no other access to this server, and Traefik and the other sites aren't touched.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 export DOCKER_HOST=unix:///var/run/docker.sock
@@ -16,7 +16,7 @@ if [[ ${1:-} == close ]]; then docker rm -f "$name" >/dev/null; echo "The site i
 
 host=$(sed -n 's/^SITE_HOST=//p' .env)
 [[ $host =~ ^[a-z0-9-]+(\.[a-z0-9-]+)+$ ]] || { echo "SITE_HOST in .env isn't a web address: '$host'" >&2; exit 1; }
-[[ -S .socket/web.sock ]] || { echo "The website isn't ready for visitors. Run ./dev password first." >&2; exit 1; }
+[[ -S .socket/web.sock ]] || { echo "The website isn't ready for visitors. Run ./dev password or ./dev telegram first." >&2; exit 1; }
 
 traefik=$(docker ps --format '{{.ID}} {{.Image}}' | awk '$2 ~ /(^|\/)traefik(:|@|$)/ {print $1}')
 [[ $(wc -w <<<"$traefik") -eq 1 ]] || { echo "Expected one running Traefik container, found: '$traefik'" >&2; exit 1; }
@@ -39,7 +39,7 @@ docker run --detach --name "$name" --restart unless-stopped --network "$network"
 echo "Started. Waiting for the certificate..."
 for _ in $(seq 45); do
   if curl -fsS -o /dev/null -m 5 "https://$host/login" 2>/dev/null; then
-    echo "https://$host is open. ./dev password shows the password for your friends."
+    echo "https://$host is open. ./dev password shows how your friends get in."
     exit
   fi
   sleep 2

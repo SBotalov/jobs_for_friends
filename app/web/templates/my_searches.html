@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "search_macros.html" import alert_switch, start_the_bot with context %}
+{% block title %}My searches{% endblock %}
+{% block heading %}My searches - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="page">
+  {% if unreachable and settings().has_alerts %}<p role="status"><strong>Your alerts are off.</strong> {{ start_the_bot(bot) }}</p>{% endif %}
+  {% if searches %}
+  <table class="jobs searches">
+    <caption class="sr">My saved searches</caption>
+    <thead><tr><th scope="col">Search</th><th scope="col">New jobs</th>{% if settings().has_alerts %}<th scope="col">Alert, once a day</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for s in searches %}
+    <tr>
+      <td class="job-title"><a href="/jobs?{{ s.query }}">{{ s.title }}</a>
+        {% if s.name %}<div class="facts">{{ s.description }}</div>{% endif %}
+        <details>
+          <summary>Rename or delete</summary>
+          <form action="/searches/{{ s.id }}/name" method="post"><input name="name" aria-label="Name" value="{{ s.name or '' }}" placeholder="{{ s.description }}" maxlength="{{ MAX_NAME }}" autocomplete="off"> <button type="submit">Rename</button></form>
+          <form action="/searches/{{ s.id }}/delete" method="post"><button type="submit">Delete this search</button></form>
+        </details>
+      </td>
+      <td>{% if s.new is none %}Search is down right now{% elif s.new.cards %}<a href="{{ s.new_url }}"><strong>{{ s.new.count }} new</strong></a>{% else %}Nothing new{% endif %}
+        <div class="facts">you looked {{ s.seen_at|ago }}</div></td>
+      {% if settings().has_alerts %}<td>{{ alert_switch(s) }}</td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="panel"><p>No saved searches yet. <a href="/jobs">Search for jobs</a>, then press <strong>Save this search</strong> above the results. You'll see here what is new{% if settings().has_alerts %}, and our bot can send it to you on Telegram once a day{% endif %}.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

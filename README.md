@@ -6,7 +6,9 @@ A simple, fast search over open jobs from public company job boards: Greenhouse,
 - **Nothing is guessed.** Facts a source doesn't state are left out.
 - **Polite.** The crawler follows robots.txt, sends at most one request per second to a site, and says who it is.
 - **Fresh.** Every board is checked every 6 hours, and closed jobs disappear.
-- **Private.** No ads or trackers. Visitor counts are anonymous.
+- **My jobs.** Signed-in people can save jobs, mark them as applied and hide them, on all their devices.
+- **My searches.** They can save searches, see what is new in each, and get new jobs from a Telegram bot once a day.
+- **Private.** No ads or trackers. Visitor counts are anonymous and aren't linked to accounts.
 
 Python, FastAPI, htmx, Postgres and Meilisearch, all in Docker. It runs comfortably on a small server with 12,000 companies and 300,000 open jobs.
 
@@ -47,22 +49,31 @@ Above 100 boards the crawler wants a contact address, so that site owners can re
 | `./dev aggctl schedule 6` | Sets how often every board is checked, in hours |
 | `./dev aggctl replay` | Re-processes the saved responses after a rule change, without new requests (about 20 minutes for all boards) |
 | `./dev aggctl reindex` | Rebuilds the search index from Postgres |
-| `./dev password` | Shows the address and password for friends |
+| `./dev telegram` | Lets people sign in with Telegram |
+| `./dev alerts` | Connects the Telegram bot for job alerts |
+| `./dev password` | Shows the address and the shared password, if there is one |
 | `./dev psql` | Opens the database |
 | `./dev test` | Runs the tests. They use their own database and index. |
 
-## Open it to friends
+## Open it to others
 
 The site has two doors (`app/serve.py`):
 
-| Door | Who | Password |
+| Door | Who | Sign-in |
 |---|---|---|
 | `http://localhost:8000` | You, on the server or through an SSH tunnel | No |
-| The address in `SITE_HOST` | Friends | Yes, one shared password |
+| The address in `SITE_HOST` | Everyone else | Telegram, or one shared password |
 
-- `./dev password` shows the address and the password. `./dev password new` changes it and signs everyone out.
+- **Telegram:** anyone with a Telegram account can sign in, and nothing is shown without it.
+  1. In Telegram, create a bot with [@BotFather](https://t.me/BotFather).
+  2. Open the bot in @BotFather's app (the **Open** button, not the chat) and choose **Login Widget**. If it offers **Switch to OpenID Connect Login**, press that first: the keys appear only after it. Then add the site, `https://SITE_HOST`, and the redirect address, `https://SITE_HOST/login/telegram/callback`.
+  3. Run `./dev telegram` and enter the Client ID and Client Secret from the same page.
+  4. Sign in yourself. If it works, `./dev password off` removes the shared password.
+- **Shared password:** `./dev password` shows the address and the password. `./dev password new` changes it and signs out everyone who used it. It can work next to Telegram.
+- **Job alerts (optional):** `./dev alerts` asks for the token of the same bot ([@BotFather](https://t.me/BotFather): `/mybots` → the bot → **API Token**). Without it, saved searches work and the alert buttons are hidden. The bot must not have a webhook, because the worker asks Telegram for news itself.
+- **Accounts** hold the Telegram ID, name, username, sign-in dates, and the person's own jobs and searches. People can delete theirs on the page **My account**. The first door has no accounts, so it has no **My jobs** or **My searches** either.
 - `gateway.sh` connects the address, for servers that already run Traefik in Docker. Read it, then run `bash gateway.sh` as root; `bash gateway.sh close` takes the site offline. It starts one small container next to Traefik, which passes connections to the file `.socket/web.sock`. The website itself opens no port to the internet.
-- Signing in lasts 90 days. Each address may try 10 passwords in 15 minutes and open 300 pages a minute.
+- Signing in lasts 90 days. Each address may try 10 passwords or 30 Telegram sign-ins in 15 minutes and open 300 pages a minute.
 - Visitor counts are at `http://localhost:8000/stats`, only for you. There are no names, IP addresses or tracking cookies: a visitor is a hash made with a random key that is deleted the next day, so days can't be linked.
 
 ## Feedback to Slack (optional)
@@ -80,7 +91,10 @@ The Feedback button stores each message in the database, and the worker can send
 | `app/ingestion` | Scheduler, polite HTTP client, one adapter per source, and the rules for adding and closing jobs |
 | `app/normalize` | Title, level, location, workplace and pay rules |
 | `app/search` | Search documents, Meilisearch client, query building |
-| `app/web` | Pages, templates, styles |
+| `app/web` | Pages, templates, styles, and who may come in |
+| `app/accounts.py` | Signing in with Telegram, accounts and sessions |
+| `app/my_jobs.py` | Jobs that people save, mark as applied or hide |
+| `app/my_searches.py`, `app/bot.py` | Saved searches, what is new in them, and the daily messages |
 | `migrations` | Database schema |
 
 - Each board is checked about every 6 hours. A job closes only when a complete list no longer contains it. If most of a board disappears at once, a second check must confirm it.
@@ -91,6 +105,10 @@ The Feedback button stores each message in the database, and the worker can send
 - Other facts the source doesn't state are left out, never guessed. Filtering by level, workplace or type leaves out jobs that don't state it.
 
 - Similar postings at one company (same title, level and workplace) share one row, with a link to each opening.
+- **My jobs:** a mark belongs to the row, so it stays when one opening closes and another with the same title opens. Title, company, place and link are kept with the mark, because closed jobs are deleted after 30 days. Each person can mark 5,000 jobs.
+- A hidden job stays in the results as a grey line with **Undo** for an hour, then it's left out. If it left at once, the next page would skip jobs.
+- **New** means that we first saw the job after the last look or the last message, whatever date the employer gave it. What a newly added board already had doesn't count, unless it was posted in the two days before. Another opening of a role is new only for searches whose place had none before.
+- **Alerts** come once a day per search, at the time of day it was turned on, and only if there is something new. Jobs that the person marked are left out. If Telegram or the search is down, the message comes later and nothing is lost. If someone blocks the bot, their alerts turn off and **My searches** says so.
 - Boards for staff referrals, internal moves and tests are skipped, and so are new boards whose job pages return 404.
 
 Comments such as "02 §4" or "ADR-0015" point to design documents that aren't in this repository.

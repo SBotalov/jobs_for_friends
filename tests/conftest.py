@@ -12,6 +12,7 @@ os.environ["CRAWLER_CONTACT"] = ""
 os.environ["ALLOW_NO_CONTACT"] = "false"
 os.environ["SLACK_BOT_TOKEN"] = ""  # tests never talk to Slack
 os.environ["SLACK_FEEDBACK_CHANNEL"] = "C0123456789"
+os.environ["TELEGRAM_CLIENT_ID"] = os.environ["TELEGRAM_CLIENT_SECRET"] = os.environ["TELEGRAM_BOT_TOKEN"] = ""  # nor to Telegram
 
 import pytest
 from alembic import command
@@ -52,7 +53,11 @@ async def pool(migrated):
         async with pool.connection() as conn:
             await conn.execute(
                 """TRUNCATE source, company, crawl_host, crawl_target, crawl_run, dedup_cluster, job_posting, job_posting_location,
-                     job_salary, job_event, search_outbox, ingest_error, fx_rate, feedback CASCADE"""
+                     job_salary, job_event, search_outbox, ingest_error, fx_rate, feedback, app_user CASCADE"""
+            )
+            await conn.execute(  # cards and postings never have the same number by chance
+                """SELECT setval(pg_get_serial_sequence('dedup_cluster', 'id'),
+                                 nextval(pg_get_serial_sequence('job_posting', 'id')) + 1000000)"""
             )
             await ensure_partitions(conn)
             gaz, wanted = gazetteer(), {}

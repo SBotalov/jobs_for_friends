@@ -17,8 +17,10 @@ async def drain(pool: AsyncConnectionPool, search: Meilisearch) -> int:
     while True:
         async with pool.connection() as conn:
             rows = await (await conn.execute(
-                """DELETE FROM search_outbox WHERE id IN (
-                     SELECT id FROM search_outbox ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED) RETURNING entity_id""", (BATCH,)
+                # A list, not IN (SELECT ...): the database may choose the batch again for every row in the queue when it
+                # expects a short one, as it does after the queue was empty for a while.
+                """DELETE FROM search_outbox WHERE id = ANY(ARRAY(
+                     SELECT id FROM search_outbox ORDER BY id LIMIT %s FOR UPDATE SKIP LOCKED)) RETURNING entity_id""", (BATCH,)
             )).fetchall()  # fmt: skip
             if not rows:
                 return total

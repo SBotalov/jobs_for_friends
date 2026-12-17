@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "macros.html" import job_table %}
+{% block title %}{{ new.count }} new: {{ search.title }}{% endblock %}
+{% block heading %}New jobs - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="page">
+  <div class="results-head">
+    <h2>{{ new.count if new.cards else 'No' }} new {{ 'job' if new.count == '1' else 'jobs' }}</h2>
+    <a class="button" href="/jobs?{{ search.query }}">All jobs of this search</a>
+    <a class="button" href="/my-searches">My searches</a>
+  </div>
+  <p>{{ search.title }}, since {{ since.day }} {{ since.strftime('%b, %H:%M') }} UTC.{% if new.more %} These are the {{ cards|length }} best matches.{% endif %}</p>
+  {% if cards %}{{ job_table(cards) }}{% endif %}
+</div>
+{% endblock %}

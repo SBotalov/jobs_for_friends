@@ -10,12 +10,20 @@ from psycopg_pool import AsyncConnectionPool
 
 log = logging.getLogger("uvicorn.error")
 
-PAGES = {"/jobs": "jobs", "/companies": "companies", "/sources": "sources", "/feedback": "feedback"}
+PAGES = {
+    "/jobs": "jobs",
+    "/my-jobs": "my jobs",
+    "/my-searches": "my searches",
+    "/companies": "companies",
+    "/sources": "sources",
+    "/feedback": "feedback",
+}
+PARTS = {"/companies/": "one company", "/searches/": "new jobs of a search"}
 TYPING = 8  # seconds without a new search before the last one counts; the search box searches while you type
 
 
 def page_name(path: str) -> str | None:
-    return PAGES.get(path) or ("one company" if path.startswith("/companies/") else None)
+    return PAGES.get(path) or next((name for start, name in PARTS.items() if path.startswith(start)), None)
 
 
 class Traffic:

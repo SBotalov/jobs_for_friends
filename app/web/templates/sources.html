@@ -13,12 +13,16 @@
   <h2>Our crawler</h2>
   <p>It identifies itself as <code>{{ user_agent }}</code>, follows robots.txt, and sends at most one request per second to a site.</p>
   <h2>Your visit</h2>
-  <p>We count visits, pages, searches and opened jobs, but not who they come from. We don't store IP addresses. One cookie keeps you signed in for 90 days; there are no others.</p>
+  <p>We count visits, pages, searches and opened jobs, but not who they come from: the counts aren't linked to accounts. We don't store IP addresses.</p>
+{% if telegram %}
+  <p>When you sign in, Telegram tells us your Telegram ID, name and username, and we keep those. We don't get your phone number. We also keep the jobs you save, mark as applied or hide, and the searches you save, so that you find them on every device. If you turn on an alert, our Telegram bot sends you the new jobs of that search, so Telegram can see them. You can delete all of it on the page My account. It then stays in our backups for up to 14 days more.</p>
+{% endif %}
+  <p>One cookie keeps you signed in for 90 days.{% if telegram %} Another one exists only while you are signing in, for 10 minutes at most.{% endif %} There are no others.</p>
   <h2>Credits</h2>
   <ul>
     <li>Place names: <a href="https://www.geonames.org/">GeoNames</a>, CC BY 4.0.</li>
     <li>Exchange rates: European Central Bank.</li>
-    <li>Part of the company list: <a href="https://github.com/Riley-Dorrington/job-board-aggregator">job-board-aggregator</a>, CC BY-NC 4.0, for private use only.</li>
+    <li>Part of the company list: <a href="https://github.com/Riley-Dorrington/job-board-aggregator">job-board-aggregator</a>, CC BY-NC 4.0, for non-commercial use only.</li>
   </ul>
 </div></div>
 {% endblock %}

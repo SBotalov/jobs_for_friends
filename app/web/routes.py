@@ -1,32 +1,36 @@
+import hmac
+import logging
+import secrets
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any
-from urllib.parse import urlsplit
+from typing import Annotated, Any, Literal
+from urllib.parse import quote, unquote, urlsplit
 
 from fastapi import APIRouter, Form, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader
-from pydantic import ValidationError
 
+from app import accounts, my_jobs, my_searches
 from app.catalog.schedule import CURRENT_INTERVAL
 from app.core.config import SITE_NAME, settings
 from app.feedback import MAX_LENGTH, TooMany, save
 from app.normalize.gazetteer import REMOTE_ID, ZONES, Place, fold, gazetteer
 from app.search import query as sq
 from app.search.backend import SearchUnavailable
-from app.search.documents import build
+from app.search.documents import build, card
 from app.search.query import SearchQuery
 from app.traffic import report
 from app.web import access
 
+log = logging.getLogger("uvicorn.error")
 router = APIRouter(default_response_class=HTMLResponse)
 templates = Jinja2Templates(
     env=Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=True,
                     trim_blocks=True, lstrip_blocks=True)
 )  # fmt: skip
-LISTS = ("zone", "workplace", "level", "type", "company")
 COMPANY_PAGE = 50
 MAX_FOUND = 500  # companies listed for one search
 
@@ -53,13 +57,7 @@ def headline(total: int, place: Place | None) -> str:
     jobs = "job" if total == 1 else "jobs"
     if place and place.id == REMOTE_ID:
         return f"{total:,} remote {jobs}"
-    return f"{total:,} {jobs}" + (f" in {place_phrase(place)}" if place else "")
-
-
-def place_phrase(place: Place) -> str:
-    """'Berlin, Germany', but 'the United States'"""
-    the = ("United", "European", "Netherlands", "Philippines", "Nordics", "Americas", "Isle", "Bahamas", "Maldives")
-    return f"the {place.label}" if place.kind in ("country", "region") and place.name.startswith(the) else place.label
+    return f"{total:,} {jobs}" + (f" in {sq.place_phrase(place)}" if place else "")
 
 
 def scope_label(code: str) -> str:
@@ -72,27 +70,28 @@ def scope_label(code: str) -> str:
     return place.name if place else code
 
 
-def card(doc: dict[str, Any], place: Place | None = None, zones: list[str] | None = None) -> dict[str, Any]:
-    """Puts the postings and locations that match the filters first, so the card links to what the visitor asked for."""
-    wanted = {str(place.id)} if place else set()
-    wanted |= set(zones or ())
+def marked(cards: list[dict[str, Any]], mine: dict[int, my_jobs.Mark] | None) -> list[dict[str, Any]]:
+    """Tells each card what this visitor did with it. A new mark goes to the posting the card links to; an earlier one
+    stays with its own posting. Without an account (None) the cards get no buttons."""
+    for c in cards if mine is not None else ():
+        m = mine.get(c["id"])
+        if m is None or all(p["id"] != m.job_id for p in c["postings"]):
+            m = my_jobs.Mark(c["main"]["id"], m.state if m else "", None)
+        c["mark"] = m
+    return cards
 
-    def misses(where: list[str]) -> int:
-        return -len(wanted.intersection(where))
 
-    postings = []
-    for p in doc["postings"]:
-        pairs = sorted(zip(p["locations"], p["where"], strict=True), key=lambda pair: misses(pair[1])) if wanted else None
-        best = misses(pairs[0][1]) if pairs else 0
-        postings.append((best, p | {"locations": [label for label, _ in pairs]} if pairs else p))
-    postings = [p for _, p in sorted(postings, key=lambda x: x[0])]
-    locations = list(dict.fromkeys(loc for p in postings for loc in p["locations"]))
-    return doc | {"postings": postings, "main": postings[0], "locations": locations}
+def came_from(request: Request) -> str:
+    """The page of this site that the visitor was on, or nothing."""
+    page = urlsplit(request.headers.get("referer", ""))
+    return page.path + (f"?{page.query}" if page.query else "") if page.netloc == request.url.netloc else ""
 
 
 templates.env.filters |= {"ago": ago, "scope": scope_label, "n": lambda v: f"{v:,}", "headline": headline}
 templates.env.globals |= {
-    "SITE_NAME": SITE_NAME, "MAX_FEEDBACK": MAX_LENGTH, "ZONES": ZONES, "WORKPLACES": sq.WORKPLACES, "LEVELS": sq.LEVELS, "TYPES": sq.TYPES, "POSTED": sq.POSTED, "SORTS": sq.SORTS,
+    "SITE_NAME": SITE_NAME, "MAX_FEEDBACK": MAX_LENGTH, "MAX_MARKS": my_jobs.MAX_MARKS, "STATES": my_jobs.STATES, "settings": settings,
+    "MAX_SEARCHES": my_searches.MAX_SEARCHES, "MAX_NAME": my_searches.MAX_NAME,
+    "ZONES": ZONES, "WORKPLACES": sq.WORKPLACES, "LEVELS": sq.LEVELS, "TYPES": sq.TYPES, "POSTED": sq.POSTED, "SORTS": sq.SORTS,
     "asset_version": str(int(max(f.stat().st_mtime for f in (Path(__file__).parent / "static").iterdir()))),
 }  # fmt: skip
 
@@ -104,14 +103,7 @@ async def home() -> Response:
 
 @router.get("/jobs")
 async def jobs(request: Request, near: Annotated[str | None, Query(max_length=120)] = None) -> Response:
-    params = request.query_params
-    raw = {k: params.getlist(k) if k in LISTS else params[k] for k in SearchQuery.model_fields if params.get(k)}
-    try:
-        query = SearchQuery.model_validate(raw)
-    except ValidationError as exc:  # a mangled link: keep what is valid instead of failing
-        bad = {e["loc"][0] for e in exc.errors()}
-        query = SearchQuery.model_validate({k: v for k, v in raw.items() if k not in bad})
-
+    query = sq.read(request.query_params)
     place = sq.place_by_slug(query.place) if query.place else None
     unknown_place = None
     if near is not None and not (place and near.strip() == place.label):  # the place box was edited
@@ -126,9 +118,14 @@ async def jobs(request: Request, near: Annotated[str | None, Query(max_length=12
     if not htmx and not unknown_place and here != url:
         return RedirectResponse(url, 302)
 
-    app = request.app.state
+    app, user = request.app.state, request.state.user
+    mine, saved = None, None
+    if user:
+        async with app.pool.connection() as conn:
+            mine = await my_jobs.marks(conn, user["id"])
+            saved = await my_searches.find(conn, user["id"], query)
     try:
-        result = await sq.search(app.search, query, place)
+        result = await sq.search(app.search, query, place, my_jobs.left_out(mine or {}))
     except SearchUnavailable:
         return templates.TemplateResponse(request, "down.html", {}, status_code=503)
     async with app.pool.connection() as conn:
@@ -139,8 +136,8 @@ async def jobs(request: Request, near: Annotated[str | None, Query(max_length=12
     countries = sorted(result.facets["countries"].items(), key=lambda c: -c[1])[:10]
     context = {
         "query": query, "place": place, "unknown_place": unknown_place, "result": result,
-        "cards": [card(h, place, query.zone) for h in result.hits], "company_names": names,
-        "company_options": [s for s in slugs if s in names],
+        "cards": marked([card(h, place, query.zone) for h in result.hits], mine), "company_names": names,
+        "company_options": [s for s in slugs if s in names], "saved": saved, "save_query": my_searches.canonical(query),
         "countries": [(gaz.countries[c], n) for c, n in countries if c in gaz.countries],
     }  # fmt: skip
     headers = {"HX-Push-Url": url} if htmx else None
@@ -202,26 +199,60 @@ async def company(request: Request, slug: str, page: Annotated[int, Query(ge=1, 
                WHERE j.company_id = %s AND j.status = 'active' AND p.country_code IS NOT NULL
                GROUP BY 1 ORDER BY 2 DESC LIMIT 8""", (row["id"],)
         )).fetchall()  # fmt: skip
+        mine = await my_jobs.marks(conn, request.state.user["id"]) if request.state.user else None
     gaz = gazetteer()
     return templates.TemplateResponse(request, "company.html", {
-        "company": row, "cards": [card(docs[i]) for i in shown if i in docs], "boards": boards,
+        "company": row, "cards": marked([card(docs[i]) for i in shown if i in docs], mine), "boards": boards,
         "groups": len(ids), "page": page, "pages": max(1, -(-len(ids) // COMPANY_PAGE)),
         "countries": [(gaz.countries[c["code"]], c["jobs"]) for c in countries],
     })  # fmt: skip
 
 
+@router.get("/my-jobs")
+async def my_jobs_page(request: Request, state: str = "saved", page: Annotated[int, Query(ge=1, le=200)] = 1) -> Response:
+    if not request.state.user:
+        return RedirectResponse("/jobs", 303)
+    state = state if state in my_jobs.STATES else "saved"
+    async with request.app.state.pool.connection() as conn:
+        counts = await my_jobs.counts(conn, request.state.user["id"])
+        cards = await my_jobs.cards(conn, request.state.user["id"], state, page)
+    for c in cards:
+        if c["closed"] and c["open_again"] and c["company_slug"]:
+            c["again_url"] = SearchQuery(q=c["main"]["title"][:200], company=[c["company_slug"]]).url()
+    return templates.TemplateResponse(request, "my_jobs.html", {
+        "cards": cards, "counts": counts, "state": state, "page": page, "pages": max(1, -(-counts[state] // my_jobs.PER_PAGE)),
+    })  # fmt: skip
+
+
+@router.post("/jobs/{job_id}/mark")
+async def mark_job(request: Request, job_id: Annotated[int, PathParam(ge=1, lt=2**63)],
+                   state: Annotated[Literal["saved", "applied", "hidden", "none"], Form()]) -> Response:  # fmt: skip
+    """The buttons on a card. htmx gets the buttons back in their new state; without JavaScript the page loads again."""
+    if not access.from_this_site(request) or not request.state.user:
+        raise HTTPException(403)
+    state = "" if state == "none" else state
+    full = False
+    try:
+        async with request.app.state.pool.connection() as conn:
+            known = await my_jobs.mark(conn, request.state.user["id"], job_id, state or None)
+    except my_jobs.TooMany:
+        known, full = True, True
+    if "hx-request" not in request.headers:
+        return RedirectResponse(access.safe_next(came_from(request) or "/my-jobs"), 303)
+    context = {"job": job_id, "state": "" if full else state, "gone": not known, "full": full}
+    return templates.TemplateResponse(request, "marks.html", context)
+
+
 @router.get("/feedback")
 async def feedback_form(request: Request, sent: bool = False) -> Response:
     """Works on its own without JavaScript; otherwise the same form opens as a window on the current page."""
-    came_from = urlsplit(request.headers.get("referer", ""))
-    page = came_from.path + (f"?{came_from.query}" if came_from.query else "") if came_from.netloc == request.url.netloc else ""
-    return templates.TemplateResponse(request, "feedback.html", {"sent": sent, "page": page})
+    return templates.TemplateResponse(request, "feedback.html", {"sent": sent, "page": came_from(request)})
 
 
 @router.post("/feedback")
 async def send_feedback(request: Request, message: Annotated[str, Form()] = "", page: Annotated[str, Form()] = "") -> Response:
-    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
-        raise HTTPException(403)  # a form on another website
+    if not access.from_this_site(request):
+        raise HTTPException(403)
     message = message.replace("\r\n", "\n").replace("\x00", "").strip()
     page = page if page.startswith("/") and len(page) <= 500 else ""
     error = None
@@ -252,7 +283,8 @@ async def sources(request: Request) -> Response:
         )).fetchall()  # fmt: skip
         every = (await (await conn.execute(f"SELECT {CURRENT_INTERVAL} AS t")).fetchone())["t"]
     hours = round(every.total_seconds() / 3600)
-    context = {"sources": rows, "user_agent": settings().user_agent, "hours": hours}
+    context = {"sources": rows, "user_agent": settings().user_agent, "hours": hours,
+               "telegram": settings().has_telegram}  # fmt: skip
     return templates.TemplateResponse(request, "sources.html", context)
 
 
@@ -276,12 +308,27 @@ async def _places_with_jobs(state) -> list[tuple[str, str]]:
     return labels
 
 
+STARTED, STARTED_FOR = "login", 600  # a cookie that lives only between our login page and the way back from Telegram
+NOT_FINISHED = "Signing in with Telegram didn't work. Please try again."
+
+
+def login_page(request: Request, to: str, error: str | None = None, status: int = 200) -> Response:
+    context = {"next": to, "error": error, "telegram": settings().has_telegram,
+               "password": settings().has_password or not settings().has_telegram}  # fmt: skip
+    return templates.TemplateResponse(request, "login.html", context, status_code=status)
+
+
+def keep_signed_in(response: Response, cookie: str, value: str) -> Response:
+    response.set_cookie(cookie, value, max_age=access.SIGNED_IN_FOR, httponly=True, secure=True, samesite="lax")
+    return response
+
+
 @router.get("/login")
 async def login_form(request: Request, next: Annotated[str, Query(max_length=1000)] = "/jobs") -> Response:
     to = access.safe_next(next)
-    if not access.from_internet(request) or access.signed_in(request):
+    if not access.from_internet(request) or request.state.signed_in:
         return RedirectResponse(to, 303)
-    return templates.TemplateResponse(request, "login.html", {"next": to, "error": None})
+    return login_page(request, to)
 
 
 @router.post("/login")
@@ -289,15 +336,81 @@ async def login(request: Request, password: Annotated[str, Form(max_length=200)]
                 next: Annotated[str, Form(max_length=1000)] = "/jobs") -> Response:  # fmt: skip
     to = access.safe_next(next)
     if not access.attempts.allow(access.visitor_ip(request)):
-        error, status = "Too many attempts. Please try again in 15 minutes.", 429
-    elif not access.right_password(password):
-        error, status = "That password isn't right.", 401
+        return login_page(request, to, "Too many attempts. Please try again in 15 minutes.", 429)
+    if not access.right_password(password):
+        return login_page(request, to, "That password isn't right.", 401)
+    return keep_signed_in(RedirectResponse(to, 303), access.COOKIE, access.new_session())
+
+
+@router.post("/login/telegram")
+async def login_with_telegram(request: Request, next: Annotated[str, Form(max_length=1000)] = "/jobs") -> Response:
+    """Sends the visitor to Telegram. The cookie proves, on the way back, that the same browser started here."""
+    if not access.from_internet(request) or not settings().has_telegram:
+        raise HTTPException(404)
+    to = quote(access.safe_next(next), safe="")
+    state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
+    response = RedirectResponse(accounts.authorization_url(state, verifier), 303)
+    response.set_cookie(STARTED, f"{state}.{verifier}.{to if len(to) < 3000 else ''}", max_age=STARTED_FOR, path="/login",
+                        httponly=True, secure=True, samesite="lax")  # fmt: skip
+    return response
+
+
+@router.get(accounts.CALLBACK)
+async def back_from_telegram(request: Request, code: Annotated[str, Query(max_length=4000)] = "",
+                             state: Annotated[str, Query(max_length=200)] = "") -> Response:  # fmt: skip
+    if not access.from_internet(request) or not settings().has_telegram:
+        raise HTTPException(404)
+    started, verifier, to = (request.cookies.get(STARTED, "").split(".", 2) + ["", ""])[:3]
+    to = access.safe_next(unquote(to))
+    if not started or not verifier or not hmac.compare_digest(started.encode(), state.encode()) or not code:
+        response = login_page(request, to, NOT_FINISHED, 400)  # cancelled, too slow, or begun in another browser
+    elif not access.telegram_attempts.allow(access.visitor_ip(request)):
+        response = login_page(request, to, "Too many attempts. Please try again in 15 minutes.", 429)
     else:
-        response = RedirectResponse(to, 303)
-        response.set_cookie(access.COOKIE, access.new_session(), max_age=access.SIGNED_IN_FOR, httponly=True, secure=True,
-                            samesite="lax")  # fmt: skip
-        return response
-    return templates.TemplateResponse(request, "login.html", {"next": to, "error": error}, status_code=status)
+        try:
+            person = await request.app.state.telegram.who(code, verifier)
+        except accounts.TelegramError as exc:
+            log.warning("a sign-in with Telegram failed: %s", exc)
+            response = login_page(request, to, NOT_FINISHED, 502)
+        else:
+            async with request.app.state.pool.connection() as conn:
+                token = await accounts.sign_in(conn, person)
+            response = keep_signed_in(RedirectResponse(to, 303), access.ACCOUNT_COOKIE, token)
+    response.delete_cookie(STARTED, path="/login", httponly=True, secure=True, samesite="lax")
+    return response
+
+
+@router.get("/account")
+async def account(request: Request) -> Response:
+    if not request.state.user:
+        return RedirectResponse("/jobs", 303)
+    return templates.TemplateResponse(request, "account.html", {"user": request.state.user})
+
+
+def goodbye() -> Response:
+    response = RedirectResponse("/login", 303)
+    for cookie in (access.ACCOUNT_COOKIE, access.COOKIE):
+        response.delete_cookie(cookie, httponly=True, secure=True, samesite="lax")
+    return response
+
+
+@router.post("/logout")
+async def logout(request: Request) -> Response:
+    if not access.from_this_site(request):
+        raise HTTPException(403)
+    async with request.app.state.pool.connection() as conn:
+        await accounts.sign_out(conn, request.cookies.get(access.ACCOUNT_COOKIE, ""))
+    return goodbye()
+
+
+@router.post("/account/delete")
+async def delete_account(request: Request) -> Response:
+    if not access.from_this_site(request):
+        raise HTTPException(403)
+    if request.state.user:
+        async with request.app.state.pool.connection() as conn:
+            await accounts.delete(conn, request.state.user["id"])
+    return goodbye()
 
 
 @router.get("/robots.txt")

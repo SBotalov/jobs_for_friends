@@ -1,0 +1,20 @@
+{# These buttons also belong to the empty form at the end of base.html: the results are inside the search form. #}
+{% macro to_part(part) %}form="mark" hx-target="closest {{ part }}" hx-select="unset" hx-swap="outerHTML" hx-sync="this:drop" hx-indicator="closest {{ part }}"{% endmacro %}
+
+{% macro start_the_bot(bot) %}Our bot can't write to you yet. Open {% if bot %}<a href="https://t.me/{{ bot }}" target="_blank" rel="noopener">@{{ bot }}</a>{% else %}it{% endif %} in Telegram, press <strong>Start</strong>, then turn the alert on again.{% endmacro %}
+
+{% macro alert_switch(s, problem='', bot='') %}
+<span class="alert">
+{% if settings().has_alerts %}<button type="submit" {{ to_part('.alert') }} formaction="/searches/{{ s.id }}/alert" hx-post="/searches/{{ s.id }}/alert" hx-params="state" name="state" value="{{ 'off' if s.alert_at else 'on' }}" id="alert-{{ s.id }}" {% if s.alert_at %}class="on" title="Turn off this alert"{% else %}title="Once a day, our bot sends you the new jobs of this search"{% endif %}>{{ '✓ Alert on' if s.alert_at else 'Alert me on Telegram' }}</button>{% endif %}
+{% if problem %}<span role="alert">{% if problem == 'unreachable' %}{{ start_the_bot(bot) }}{% else %}{{ problem }}{% endif %}</span>{% endif %}
+</span>
+{% endmacro %}
+
+{% macro save_search(query, saved, full=False) %}
+<span class="save-search">
+{% if saved %}<a href="/my-searches" id="save-search">✓ Search saved</a> {{ alert_switch(saved) }}
+{% elif full %}<span role="alert">You have {{ MAX_SEARCHES }} saved searches, and we can't keep more. Delete one under <a href="/my-searches">My searches</a> first.</span>
+{% elif query %}<button type="submit" {{ to_part('.save-search') }} formaction="/searches" hx-post="/searches" hx-params="query" name="query" value="{{ query }}" id="save-search" title="Find it again under My searches, with the jobs that are new">Save this search</button>
+{% endif %}
+</span>
+{% endmacro %}

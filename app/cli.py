@@ -5,9 +5,11 @@ import asyncio
 import getpass
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 
+from app.bot import Bot, BotError
 from app.catalog.companies import AGENCY, free_slug
 from app.catalog.schedule import CURRENT_INTERVAL, set_interval
 from app.core.config import ROOT, SITE_NAME, settings
@@ -244,6 +246,34 @@ async def slack(_: argparse.Namespace) -> None:
     print(f"Connected to {who.get('team')}. The test message is in the channel.")
 
 
+async def alerts(_: argparse.Namespace) -> None:
+    """Asks for the Telegram bot's token, checks it, and saves it in .env."""
+    if not settings().has_telegram:
+        sys.exit("Alerts go to people who sign in with Telegram. Run ./dev telegram first.")
+    print("@BotFather sent you the token when you created the bot. To see it again, send him /mybots and choose API Token.")
+    token = getpass.getpass("Paste the bot's token (such as 123456:ABC...; it stays invisible): ").strip()
+    if not re.fullmatch(r"\d+:[\w-]{30,}", token, re.ASCII):
+        sys.exit("That isn't a bot token. Nothing was saved. The Client Secret is something else.")
+    bot = Bot(token)
+    try:
+        me = await bot.call("getMe")
+        if token.partition(":")[0] != settings().telegram_client_id:
+            print(f"This is @{me['username']}. People sign in with a bot whose ID is {settings().telegram_client_id}, and only")
+            if input("that one may write to them. Use this one anyway? [y/N] ").strip().lower() != "y":
+                sys.exit("Nothing was saved.")
+        if (await bot.call("getWebhookInfo")).get("url"):
+            sys.exit(
+                "This bot already reports to another program (it has a webhook), so it can't be used here. Nothing was saved."
+            )
+        await bot.call("setMyCommands", commands=[{"command": "stop", "description": "Turn off all alerts"}])
+    except BotError as exc:
+        sys.exit(f"Telegram said: {exc}. Nothing was saved.")
+    finally:
+        await bot.aclose()
+    save_setting("TELEGRAM_BOT_TOKEN", token)
+    print(f"Connected to @{me['username']}.")
+
+
 async def feedback(_: argparse.Namespace) -> None:
     async with make_pool() as pool, pool.connection() as conn:
         rows = await (await conn.execute("SELECT * FROM feedback ORDER BY id DESC LIMIT 50")).fetchall()
@@ -319,6 +349,7 @@ def main() -> None:
     p.add_argument("--all", action="store_true", help="also boards already processed with the current rules")
     command("feedback", feedback, "the latest feedback, and whether it reached Slack")
     command("slack", slack, "connect feedback to Slack (use ./dev slack, which also restarts the worker)")
+    command("alerts", alerts, "connect the Telegram bot for job alerts (use ./dev alerts, which also restarts the site)")
     command("reindex", reindex, "rebuild the search index from Postgres")
     command("status", status, "boards, jobs, crawls and errors")
     args = parser.parse_args()

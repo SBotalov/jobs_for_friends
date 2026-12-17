@@ -1,3 +1,4 @@
+import asyncio
 import re
 
 import httpx
@@ -150,3 +151,13 @@ async def test_failed_sync_keeps_the_queue(site, board, monkeypatch):
         await drain(site.pool, site.search)
     async with site.pool.connection() as conn:
         assert (await (await conn.execute("SELECT count(*) AS n FROM search_outbox")).fetchone())["n"] > 0
+
+
+async def test_a_sudden_long_queue_is_not_slow(site):
+    """After the queue was empty for a while, the database expects one row in the next long one."""
+    fill = "INSERT INTO search_outbox (index_name, entity_id, op) SELECT 'jobs', n, 'upsert' FROM generate_series(1, 20000) n"
+    async with site.pool.connection() as conn:
+        for statement in (fill, "DELETE FROM search_outbox", "ANALYZE search_outbox", fill):
+            await conn.execute(statement)
+    async with asyncio.timeout(60):
+        assert await drain(site.pool, site.search) == 20_000

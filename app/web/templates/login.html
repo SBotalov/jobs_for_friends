@@ -5,14 +5,26 @@
 {% block footer %}{% endblock %}
 {% block body %}
 <div id="content" class="page">
-  <form class="login" action="/login" method="post">
+  <div class="login">
     <h2>Welcome</h2>
-    <p>This site is for friends. The password came with your invitation.</p>
-    <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required autofocus>
     {% if error %}<p role="alert"><strong>{{ error }}</strong></p>{% endif %}
-    <input type="hidden" name="next" value="{{ next }}">
-    <p class="actions"><button type="submit">Sign in</button></p>
-  </form>
+{% if telegram %}
+    <p>Search open jobs from companies' own job boards.</p>
+    <form action="/login/telegram" method="post">
+      <input type="hidden" name="next" value="{{ next }}">
+      <button type="submit" class="wide">Sign in with Telegram</button>
+    </form>
+    <p class="facts">We keep your Telegram ID, name and username, so that we recognise you next time, and the jobs and searches you save. We don't get your phone number. If you allow messages, our bot only sends job alerts that you ask for. You can delete your account at any time.</p>
+{% endif %}
+{% if password %}
+    <form action="/login" method="post">
+      {% if telegram %}<p>Or use the password from your invitation.</p>{% else %}<p>This site is for friends. The password came with your invitation.</p>{% endif %}
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required {% if not telegram %}autofocus{% endif %}>
+      <input type="hidden" name="next" value="{{ next }}">
+      <p class="actions"><button type="submit">Sign in</button></p>
+    </form>
+{% endif %}
+  </div>
 </div>
 {% endblock %}

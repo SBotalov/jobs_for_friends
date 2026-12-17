@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "macros.html" import job_table, pager %}
+{% block title %}My jobs{% endblock %}
+{% block heading %}My jobs - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="page">
+  <nav class="letters" aria-label="My jobs">
+    {% for key, label in STATES.items() %}<a class="button" href="/my-jobs{% if key != 'saved' %}?state={{ key }}{% endif %}" {% if key == state %}aria-current="page"{% endif %}>{{ label }} ({{ counts[key]|n }})</a>
+    {% endfor %}
+  </nav>
+  {% if cards %}
+  {% if state == 'hidden' %}<p>These jobs stay out of your search results. One that you just hid leaves them after an hour.</p>{% endif %}
+  {{ job_table(cards, mine=state) }}
+  {% set query = '' if state == 'saved' else 'state=' ~ state ~ '&' %}
+  {% macro to(p) %}/my-jobs?{{ query }}page={{ p }}{% endmacro %}
+  {{ pager(page, pages, to) }}
+  {% else %}
+  <div class="panel">
+    {% if state == 'saved' %}<p>Nothing saved yet. Press <strong>Save</strong> on a <a href="/jobs">job</a> to find it here again, on any device where you sign in.</p>
+    {% elif state == 'applied' %}<p>No applications yet. Press <strong>I applied</strong> on a <a href="/jobs">job</a> to remember when you applied. We don't tell the company anything.</p>
+    {% else %}<p>No hidden jobs. <strong>Hide</strong> takes a <a href="/jobs">job</a> out of your search results.</p>{% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
