@@ -45,6 +45,7 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 "app/normalize/*" = ["E501", "SIM905"]  # word lists and patterns read better on one line
 "app/catalog/companies.py" = ["SIM905"]
 "app/cli.py" = ["E501"]  # SQL
+"app/admin.py" = ["E501"]
 "app/ingestion/*" = ["E501"]
 "app/web/routes.py" = ["E501"]
 "tests/*" = ["E501"]

@@ -1,6 +1,6 @@
 """Starts the website with two doors.
 
-- Port 8000 is for the owner, on this server or through an SSH tunnel. It asks for no password and has /stats.
+- Port 8000 is for the owner, on this server or through an SSH tunnel. It asks for no password and shows the Admin tab.
 - The Unix socket is for the proxy that brings visitors from the internet. `app/web/access.py` guards it. Without a
   password in .env the socket isn't opened at all.
 """

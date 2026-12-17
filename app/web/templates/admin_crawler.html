@@ -1,0 +1,69 @@
+{% extends "admin.html" %}
+{% from "admin_macros.html" import chart, light, tile %}
+{% block title %}Crawler{% endblock %}
+{% block sheet %}
+<div class="panel state" role="status">
+  {% if state == 'stopped' %}
+  <p><span class="light stopped" aria-hidden="true">■</span> <strong>Stopped.</strong> {{ overdue|n }} {{ 'board is' if overdue == 1 else 'boards are' }} overdue, and {% if last_started %}no check has started for {{ (now - last_started)|span }}{% else %}no check has ever started{% endif %}. On the server, <code>./dev logs worker</code> shows why.</p>
+  {% elif state == 'behind' %}
+  <p><span class="light retrying" aria-hidden="true">▲</span> <strong>Running, but behind.</strong> {{ late|n }} {{ 'board is' if late == 1 else 'boards are' }} more than an hour late. That is normal after a pause or after adding companies.</p>
+  {% elif state == 'empty' %}
+  <p><span class="light off" aria-hidden="true">○</span> <strong>Nothing to check.</strong> No board is switched on.</p>
+  {% else %}
+  <p><span class="light ok" aria-hidden="true">●</span> <strong>Running normally.</strong>{% if retrying or problems %} {% if retrying %}{{ retrying }} {{ 'source is' if retrying == 1 else 'sources are' }} retrying.{% endif %} {% if problems %}{{ attention|n }} {{ 'board needs' if attention == 1 else 'boards need' }} attention.{% endif %}{% endif %}</p>
+  {% endif %}
+</div>
+
+<div class="tiles">
+  {% if last %}{{ tile('Last check', last.at|since, last.source ~ ' at ' ~ last.at|utc ~ ': ' ~ last.what) }}{% else %}{{ tile('Last check', 'No check yet') }}{% endif %}
+  {% if next %}{{ tile('Next check', next.at|until, next.source ~ ' at ' ~ next.at|utc) }}{% else %}{{ tile('Next check', 'None planned') }}{% endif %}
+  {{ tile('Checked in the last ' ~ every, checked|n ~ ' of ' ~ boards|n, 'Every board is due again by ' ~ all_by|utc if all_by else '') }}
+  {{ tile('Failed in the last 24 hours', failed|n, 'of ' ~ checks|n ~ (' check' if checks == 1 else ' checks')) }}
+</div>
+
+<div class="wide-narrow">
+  <div>
+    <h2>Sources</h2>
+    <div class="panel scroll"><table class="sources">
+      <thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Last good check</th><th scope="col">Next check</th><th scope="col" class="num">Checked in {{ every }}</th><th scope="col" class="num">Failed in 24 hours</th><th scope="col" class="num">Open jobs</th></tr></thead>
+      <tbody>{% for s in sources %}<tr><td>{{ s.name }}</td><td>{{ light(s.status) }}</td><td>{{ s.last_ok|since if s.last_ok else 'not yet' }}</td><td>{{ s.next|until if s.next and s.enabled else '–' }}</td><td class="num">{{ s.checked|n }} of {{ s.boards|n }}</td><td class="num">{{ s.failed|n }}</td><td class="num">{{ s.jobs|n }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+
+    <h2>New and closed jobs per day</h2>
+    <div class="panel">
+      {% if days %}
+      {{ chart(days, [('new', 'New'), ('closed', 'Closed')], scale(peak)) }}
+      <p class="facts">Days are in UTC. A company's first day isn't counted, because all its jobs look new then.</p>
+      <details id="days"><summary>As a table</summary>
+        <table><thead><tr><th scope="col">Day</th><th scope="col" class="num">New</th><th scope="col" class="num">Closed</th></tr></thead>
+        <tbody>{% for d in days|reverse %}<tr><td>{{ d.day.strftime('%a') }} {{ d.day|day }}</td><td class="num">{{ d.new|n }}</td><td class="num">{{ d.closed|n }}</td></tr>{% endfor %}</tbody></table>
+      </details>
+      {% else %}<p>Nothing yet. A company's first day isn't counted, so this starts a day after the first check.</p>{% endif %}
+    </div>
+  </div>
+
+  <div>
+    <h2>Needs attention</h2>
+    <div class="panel">
+      {% if problems %}
+      <ul class="problems">
+        {% for p in problems %}
+        <li><span class="light retrying" aria-hidden="true">▲</span>
+          <div><strong>{% if p.slug %}<a href="/companies/{{ p.slug }}">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}</strong>{% if p.company %} ({{ p.source }}){% endif %}
+          <div>{{ p.text }}</div>
+          <div class="facts">Last good check {{ p.last_success_at|since if p.last_success_at else 'never' }}, next try {{ p.next_crawl_at|until }}</div></div></li>
+        {% endfor %}
+      </ul>
+      {% if attention > problems|length %}<p>And {{ (attention - problems|length)|n }} more.</p>{% endif %}
+      {% else %}<p>Nothing. Every board answered at its last check.</p>{% endif %}
+    </div>
+
+    {% if off %}
+    <h2>Switched off: {{ off|sum(attribute='n')|n }} boards</h2>
+    <div class="panel">
+      <table><tbody>{% for r in off %}<tr><td>{% if r.alarming %}<span class="light retrying" aria-hidden="true">▲</span> {% endif %}{{ r.reason }}</td><td class="num">{{ r.n|n }}</td></tr>{% endfor %}</tbody></table>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

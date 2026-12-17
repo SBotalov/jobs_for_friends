@@ -114,7 +114,7 @@ async def test_without_a_password_in_the_settings_nobody_gets_in(outside, monkey
 async def test_owner_pages_stay_private_even_when_signed_in(outside, site):  # noqa: F811
     await sign_in(outside)
     assert (await outside.get("/stats")).status_code == 404 and (await outside.get("/healthz")).status_code == 404
-    assert (await site.get("/stats")).status_code == 200 and (await site.get("/jobs")).status_code == 200
+    assert (await site.get("/stats")).status_code == 303 and (await site.get("/healthz")).status_code == 200
 
 
 async def test_too_many_requests(outside, monkeypatch):

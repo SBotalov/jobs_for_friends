@@ -24,6 +24,8 @@
     <a href="/sources" {% if request.url.path == '/sources' %}aria-current="page"{% endif %}>Sources</a>
     {% if request.state.user %}<a href="/account" {% if request.url.path == '/account' %}aria-current="page"{% endif %}>My account</a>
     {% endif %}
+    {% if request.state.is_admin %}<a href="/admin" {% if request.url.path.startswith('/admin') %}aria-current="page"{% endif %}>Admin</a>
+    {% endif %}
     <a class="button" id="feedback-open" href="/feedback">Feedback</a>
   </nav>{% endblock %}
 </header>

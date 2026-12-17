@@ -108,7 +108,7 @@ class Traffic:
 
 
 async def report(conn, days: int = 30) -> dict:
-    """For the owner's /stats page."""
+    """For the owner's Admin tab."""
     daily = await (await conn.execute(
         """SELECT d::date AS day, COALESCE(v.visitors, 0) AS visitors, COALESCE(v.pages, 0) AS pages,
                   COALESCE(c.searches, 0) AS searches, COALESCE(c.clicks, 0) AS clicks

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block heading %}Admin - {{ SITE_NAME }}{% endblock %}
+{% block body %}
+<div id="content" class="page admin">
+  <nav class="tabs" aria-label="Admin">
+    {% for url, name in [('/admin', 'Crawler'), ('/admin/visitors', 'Visitors')] %}<a href="{{ url }}" {% if request.url.path == url %}aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}
+  </nav>
+  <div id="live" class="sheet" hx-get="{{ request.url.path }}" hx-trigger="every 30s" hx-select="#live" hx-swap="outerHTML">
+    {% block sheet %}{% endblock %}
+    <p class="updated">Updated {{ now.strftime('%H:%M:%S') }} UTC. This page refreshes itself every 30 seconds.</p>
+  </div>
+</div>
+{% endblock %}

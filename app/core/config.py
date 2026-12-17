@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     telegram_client_id: str = ""  # from @BotFather; ./dev telegram asks for both
     telegram_client_secret: str = ""
     telegram_bot_token: str = ""  # for job alerts; ./dev alerts asks for it
+    admin_telegram_id: str = ""  # who sees the Admin tab; ./dev admin asks which account it is
     site_password: str = ""
     session_secret: str = ""
 

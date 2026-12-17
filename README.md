@@ -52,6 +52,7 @@ Above 100 boards the crawler wants a contact address, so that site owners can re
 | `./dev telegram` | Lets people sign in with Telegram |
 | `./dev alerts` | Connects the Telegram bot for job alerts |
 | `./dev backup github` | Copies the daily backups to a private GitHub repository |
+| `./dev admin` | Chooses which Telegram account sees the Admin tab |
 | `./dev password` | Shows the address and the shared password, if there is one |
 | `./dev psql` | Opens the database |
 | `./dev test` | Runs the tests. They use their own database and index. |
@@ -75,7 +76,8 @@ The site has two doors (`app/serve.py`):
 - **Accounts** hold the Telegram ID, name, username, sign-in dates, and the person's own jobs and searches. People can delete theirs on the page **My account**. The first door has no accounts, so it has no **My jobs** or **My searches** either.
 - `gateway.sh` connects the address, for servers that already run Traefik in Docker. Read it, then run `bash gateway.sh` as root; `bash gateway.sh close` takes the site offline. It starts one small container next to Traefik, which passes connections to the file `.socket/web.sock`. The website itself opens no port to the internet.
 - Signing in lasts 90 days. Each address may try 10 passwords or 30 Telegram sign-ins in 15 minutes and open 300 pages a minute.
-- Visitor counts are at `http://localhost:8000/stats`, only for you. There are no names, IP addresses or tracking cookies: a visitor is a hash made with a random key that is deleted the next day, so days can't be linked.
+- **Admin tab:** shows whether the crawler works, what needs attention, and visitor counts. Through the first door it's always there. On the internet only one Telegram account sees it: sign in on the site once, run `./dev admin` and choose your account. `./dev admin off` takes it off the internet. It only shows things and changes nothing.
+- Visitor counts have no names, IP addresses or tracking cookies: a visitor is a hash made with a random key that is deleted the next day, so days can't be linked.
 
 ## Feedback to Slack (optional)
 

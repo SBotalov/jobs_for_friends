@@ -9,6 +9,7 @@
 #   ./dev aggctl ...    the app's own commands, such as ./dev aggctl status
 #   ./dev telegram      let people sign in with Telegram: asks for the bot's Client ID and Client Secret
 #   ./dev alerts        let the Telegram bot send job alerts: asks for the bot's token
+#   ./dev admin         choose which Telegram account sees the Admin tab (off: nobody; it stays on this server)
 #   ./dev password      the address and the shared password (new: change it; off: only Telegram from now on)
 #   ./dev slack         connect the Feedback button to Slack
 #   ./dev psql          open the database
@@ -68,6 +69,27 @@ telegram() {
   set_env TELEGRAM_CLIENT_SECRET "'$secret'"
   up
   echo "Now sign in with Telegram at https://$host. If that works, ./dev password off removes the shared password."
+}
+
+admin() {
+  if [[ ${1:-} == off ]]; then
+    set_env ADMIN_TELEGRAM_ID ""; up >/dev/null
+    echo "Nobody sees the Admin tab on the internet any more. On this server it's still at http://localhost:8000/admin."; return
+  fi
+  local pg="docker compose exec -T postgres psql -U jobs jobs" n id
+  grep -q '^TELEGRAM_CLIENT_SECRET=.' .env || { echo "Run ./dev telegram first, so that you can sign in." >&2; exit 1; }
+  echo "Accounts, oldest first:"
+  # People choose their own names. Control characters could change what the terminal shows.
+  $pg -AtF ' ' -c "SELECT '  ' || id || ')', regexp_replace(name, '[[:cntrl:]]', '', 'g'), COALESCE('@' || regexp_replace(username, '[[:cntrl:]]', '', 'g'), '(no username)'),
+    '- since ' || to_char(created_at, 'DD Mon YYYY') FROM app_user WHERE telegram_id IS NOT NULL ORDER BY id" </dev/null
+  echo "Names can be copied, so go by the @username. If yours isn't there, sign in on the site first."
+  read -rp "Your number: " n
+  [[ $n =~ ^[0-9]{1,18}$ ]] || { echo "That's not a number. Nothing was changed." >&2; exit 1; }
+  id=$($pg -Atc "SELECT telegram_id FROM app_user WHERE id = $n" </dev/null)
+  [[ $id =~ ^[0-9]+$ ]] || { echo "There is no account with that number. Nothing was changed." >&2; exit 1; }
+  set_env ADMIN_TELEGRAM_ID "$id"
+  up >/dev/null
+  echo "Done. Only this account sees the Admin tab: https://$(sed -n 's/^SITE_HOST=//p' .env)/admin"
 }
 
 password_off() {
@@ -146,6 +168,7 @@ case "$command" in
     docker compose run --rm --no-deps --user 0 --volume "$PWD/.env:/app/.env" worker aggctl alerts
     up ;;
   telegram) telegram ;;
+  admin) admin "$@" ;;
   password) password "$@" ;;
   backup) if [[ ${1:-} == github ]]; then backup_github; else docker compose exec -T backup sh /backup.sh now; fi ;;
   restore) restore "$@" ;;
@@ -155,5 +178,5 @@ case "$command" in
     docker compose exec postgres psql -U jobs -Atc "SELECT 1 FROM pg_database WHERE datname = 'jobs_test'" | grep -q 1 ||
       docker compose exec postgres createdb -U jobs jobs_test
     docker compose run --rm --build test ${@:+pytest -p no:cacheprovider "$@"} ;;
-  *) sed -n '2,18p' "$0"; exit 1 ;;
+  *) sed -n '2,19p' "$0"; exit 1 ;;
 esac

@@ -1,7 +1,7 @@
-// Filter groups stay as the visitor left them when the results are replaced.
+// Filter groups, and the tables of the Admin tab, stay as the visitor left them when that part of the page is replaced.
 let groups = {};
 document.addEventListener("htmx:beforeSwap", () => {
-  groups = Object.fromEntries([...document.querySelectorAll("aside details[id]")].map((d) => [d.id, d.open]));
+  groups = Object.fromEntries([...document.querySelectorAll("aside details[id], #live details[id]")].map((d) => [d.id, d.open]));
 });
 document.addEventListener("htmx:afterSwap", () => {
   for (const [id, open] of Object.entries(groups)) {

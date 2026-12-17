@@ -13,6 +13,7 @@ from app.normalize.gazetteer import gazetteer
 from app.search.backend import Meilisearch
 from app.traffic import Traffic, page_name
 from app.web import access
+from app.web.admin_routes import router as admin_router
 from app.web.routes import router, templates
 from app.web.search_routes import router as search_router
 
@@ -37,12 +38,14 @@ app = FastAPI(title=SITE_NAME, lifespan=lifespan, docs_url=None, redoc_url=None,
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "web" / "static"), name="static")
 app.include_router(router)
 app.include_router(search_router)
+app.include_router(admin_router)
 
 
 @app.middleware("http")
 async def visitors_from_the_internet(request: Request, call_next) -> Response:
     request.state.user, request.state.signed_in = None, False
-    if not access.from_internet(request):
+    request.state.is_admin = not access.from_internet(request)  # on this server or through the tunnel, it's the owner
+    if request.state.is_admin:
         return await call_next(request)
     if refused := await access.turn_away(request):
         return refused

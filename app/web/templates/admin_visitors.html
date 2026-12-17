@@ -1,0 +1,42 @@
+{% extends "admin.html" %}
+{% from "admin_macros.html" import chart, tile %}
+{% block title %}Visitors{% endblock %}
+{% block sheet %}
+{% set today, yesterday = daily[0], daily[1] %}
+<div class="panel state">
+  <p>Totals only: visits aren't linked to accounts. Someone who comes back on another day counts as a new visitor. Your own visits count too, unless you come through the tunnel. The Admin tab is never counted.</p>
+</div>
+
+<div class="tiles">
+  {% for key, label in [('visitors', 'Visitors today'), ('pages', 'Pages today'), ('searches', 'Searches today'), ('clicks', 'Jobs opened today')] %}
+  {{ tile(label, today[key]|n, 'Yesterday: ' ~ yesterday[key]|n) }}
+  {% endfor %}
+</div>
+
+<div class="wide-narrow">
+  <div>
+    <h2>Visitors per day, last {{ days }} days</h2>
+    <div class="panel">
+      {{ chart(daily|reverse|list, [('visitors', 'Visitors')], scale(daily|map(attribute='visitors')|max), 7 if daily|length > 10 else 1) }}
+      <p class="facts">Days are in UTC.</p>
+      <details id="days"><summary>As a table</summary>
+        <table><thead><tr><th scope="col">Day</th><th scope="col" class="num">Visitors</th><th scope="col" class="num">Pages</th><th scope="col" class="num">Searches</th><th scope="col" class="num">Jobs opened</th></tr></thead>
+        <tbody>{% for d in daily %}<tr><td>{{ d.day.strftime('%a') }} {{ d.day|day }}</td><td class="num">{{ d.visitors|n }}</td><td class="num">{{ d.pages|n }}</td><td class="num">{{ d.searches|n }}</td><td class="num">{{ d.clicks|n }}</td></tr>{% endfor %}</tbody></table>
+      </details>
+    </div>
+  </div>
+  <div>
+    <h2>People</h2>
+    <div class="panel"><table><tbody>{% for name, n in people %}<tr><td>{{ name }}</td><td class="num">{{ n|n }}</td></tr>{% endfor %}</tbody></table></div>
+  </div>
+</div>
+
+<div class="lists">
+  {% for kind, title in [('search', 'Searches'), ('place', 'Places'), ('click', 'Jobs opened, by company'), ('page', 'Pages')] %}
+  <div>
+    <h2>{{ title }}</h2>
+    <div class="panel">{% if top[kind] %}<table><tbody>{% for t in top[kind] %}<tr><td>{{ t.what }}</td><td class="num">{{ t.n|n }}</td></tr>{% endfor %}</tbody></table>{% else %}<p>None yet.</p>{% endif %}</div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

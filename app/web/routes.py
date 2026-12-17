@@ -22,7 +22,6 @@ from app.search import query as sq
 from app.search.backend import SearchUnavailable
 from app.search.documents import build, card
 from app.search.query import SearchQuery
-from app.traffic import report
 from app.web import access
 
 log = logging.getLogger("uvicorn.error")
@@ -425,10 +424,3 @@ async def click(request: Request, company: str) -> Response:
     if access.from_internet(request):
         request.app.state.traffic.click(company)
     return Response(status_code=204)
-
-
-@router.get("/stats")
-async def stats(request: Request) -> Response:
-    """Only for the owner: visitors from the internet are turned away before this (access.OWNER_ONLY)."""
-    async with request.app.state.pool.connection() as conn:
-        return templates.TemplateResponse(request, "stats.html", await report(conn))

@@ -13,6 +13,7 @@ os.environ["ALLOW_NO_CONTACT"] = "false"
 os.environ["SLACK_BOT_TOKEN"] = ""  # tests never talk to Slack
 os.environ["SLACK_FEEDBACK_CHANNEL"] = "C0123456789"
 os.environ["TELEGRAM_CLIENT_ID"] = os.environ["TELEGRAM_CLIENT_SECRET"] = os.environ["TELEGRAM_BOT_TOKEN"] = ""  # nor to Telegram
+os.environ["ADMIN_TELEGRAM_ID"] = ""
 os.environ["BACKUP_REPO"] = os.environ["BACKUP_TOKEN"] = os.environ["BACKUP_KEY"] = ""  # nor to GitHub
 
 import pytest

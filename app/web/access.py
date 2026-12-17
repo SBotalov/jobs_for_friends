@@ -19,7 +19,7 @@ from app.core.config import settings
 COOKIE, SIGNED_IN_FOR = "session", accounts.SIGNED_IN_DAYS * 86_400  # for the shared password
 ACCOUNT_COOKIE = "account"  # for people who signed in with Telegram
 WITHOUT_LOGIN = ("/login", "/login/telegram", accounts.CALLBACK, "/robots.txt")
-OWNER_ONLY = ("/stats", "/healthz")
+OWNER_ONLY = ("/healthz",)
 
 
 class Limiter:
@@ -93,13 +93,19 @@ async def account(request: Request) -> dict | None:
         return await accounts.find(conn, token)
 
 
+def is_admin(user: dict | None) -> bool:
+    """Only the one Telegram account from .env. Without that setting it's nobody, and the tab works only on this server."""
+    wanted = settings().admin_telegram_id.strip()
+    return bool(wanted and user and user["telegram_id"] is not None and str(user["telegram_id"]) == wanted)
+
+
 def from_this_site(request: Request) -> bool:
     """False for a form on another website that sends its visitors here."""
     return request.headers.get("sec-fetch-site", "same-origin") in ("same-origin", "none")
 
 
 async def turn_away(request: Request) -> Response | None:
-    """None if the request may go on. Also finds out who it is: request.state.user and request.state.signed_in."""
+    """None if the request may go on. Also finds out who it is: request.state.user, .signed_in and .is_admin."""
     path = request.url.path
     if not path.startswith("/static/") and not requests.allow(visitor_ip(request)):
         return PlainTextResponse("That's a lot of pages in one minute. Please wait a moment.", 429, {"Retry-After": "60"})
@@ -107,6 +113,7 @@ async def turn_away(request: Request) -> Response | None:
         return None
     request.state.user = await account(request)
     request.state.signed_in = request.state.user is not None or knows_password(request)
+    request.state.is_admin = is_admin(request.state.user)
     if path in WITHOUT_LOGIN:
         return None
     if not request.state.signed_in:

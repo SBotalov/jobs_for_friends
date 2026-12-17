@@ -1,0 +1,24 @@
+{% macro tile(label, value, note='') %}
+<div class="panel tile"><h2>{{ label }}</h2><p class="big">{{ value }}</p><p class="facts">{{ note }}</p></div>
+{% endmacro %}
+
+{% macro light(status) %}
+{% set looks = {'ok': ('●', 'OK'), 'retrying': ('▲', 'Retrying'), 'off': ('○', 'Switched off')} %}
+<span class="light {{ status }}" aria-hidden="true">{{ looks[status][0] }}</span> {{ looks[status][1] }}
+{% endmacro %}
+
+{# Columns per day. series: (key, name). The numbers are in the table next to it, so screen readers skip the picture. #}
+{% macro chart(days, series, steps, every=1) %}
+<div class="chart" aria-hidden="true">
+  {% if series|length > 1 %}<div class="legend">{% for key, name in series %}<span><i class="bar s{{ loop.index }}"></i> {{ name }}</span>{% endfor %}</div>{% endif %}
+  <div class="plot">
+    {% for step in steps %}<div class="line" style="bottom:{{ (step / steps[-1] * 100)|round(2) }}%"><span>{{ step|n }}</span></div>{% endfor %}
+    {% for d in days %}
+    <div class="day" title="{{ d.day.strftime('%a') }} {{ d.day|day }}: {% for key, name in series %}{{ d[key]|n }} {{ name|lower }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for key, name in series %}<i class="bar s{{ loop.index }}" style="height:{{ (d[key] / steps[-1] * 100)|round(2) }}%"></i>{% endfor %}
+      {% if (days|length - loop.index) % every == 0 %}<span>{{ 'today' if loop.last else d.day|day }}</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endmacro %}
