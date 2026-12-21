@@ -9,7 +9,10 @@ PERIODS = ("hour", "day", "week", "month", "year")
 
 
 class Lever(Adapter):
-    """Documented postings API. Its robots.txt asks for one request per second."""
+    """Documented postings API. Its robots.txt asks for one request per second.
+
+    Lever runs a second copy for companies whose data stays in the EU: the same API at api.eu.lever.co, with job
+    pages at jobs.eu.lever.co. Those boards are stored as "eu:<board>"."""
 
     source_id = "lever"
     name = "Lever"
@@ -19,10 +22,12 @@ class Lever(Adapter):
     })  # fmt: skip
 
     def listing_url(self, key: str) -> str:
-        return f"https://api.lever.co/v0/postings/{key}?mode=json"
+        eu, board = _server(key)
+        return f"https://api.{eu}lever.co/v0/postings/{board}?mode=json"
 
     def board_page(self, key: str) -> str:
-        return f"https://jobs.lever.co/{key}"
+        eu, board = _server(key)
+        return f"https://jobs.{eu}lever.co/{board}"
 
     def parse(self, payload: Any, key: str = "") -> Listing:
         if not isinstance(payload, list):
@@ -47,6 +52,11 @@ class Lever(Adapter):
             salary=_salary(j.get("salaryRange")),
             posted_at=datetime.fromtimestamp(created / 1000, UTC) if created else None,
         )
+
+
+def _server(key: str) -> tuple[str, str]:
+    """'eu:xentral' -> ('eu.', 'xentral'), 'palantir' -> ('', 'palantir')"""
+    return ("eu.", key.removeprefix("eu:")) if key.startswith("eu:") else ("", key)
 
 
 def _salary(r: dict | None) -> list[RawSalary]:

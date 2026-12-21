@@ -67,6 +67,14 @@ def test_adapters_read_real_responses(source):
     assert any(r.place for n in normalized for r in n.locations)
 
 
+def test_lever_boards_on_the_eu_server_are_read_there():
+    lever = ADAPTERS["lever"]
+    assert lever.listing_url("eu:xentral") == "https://api.eu.lever.co/v0/postings/xentral?mode=json"
+    assert lever.board_page("eu:xentral") == "https://jobs.eu.lever.co/xentral"
+    assert lever.listing_url("palantir") == "https://api.lever.co/v0/postings/palantir?mode=json"
+    assert lever.board_page("palantir") == "https://jobs.lever.co/palantir"
+
+
 def test_ashby_pay_is_base_salary_only():
     n = normalize(ADAPTERS["ashby"].parse(fixture("ashby")).items[0], RATES)
     assert n.salaries and all(s.stated.period == "year" for s in n.salaries)

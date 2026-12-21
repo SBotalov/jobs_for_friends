@@ -18,7 +18,7 @@ You need Docker with Compose, and place names from GeoNames:
 
 1. Put `cities1000.txt`, `cities15000.txt`, `admin1CodesASCII.txt` and `countryInfo.txt` from <https://download.geonames.org/export/dump/> (unzipped) in `../job-aggregator-data/geonames`.
 2. Run `./dev setup`. It writes `.env` with new passwords, builds the app and loads the places.
-3. Add companies, for example `./dev aggctl add greenhouse:stripe lever:palantir ashby:linear`, or everyone on Workable with `./dev aggctl add workable:all`.
+3. Add companies, for example `./dev aggctl add greenhouse:stripe lever:palantir ashby:linear`, or everyone on Workable with `./dev aggctl add workable:all`. A board on Lever's EU server (jobs.eu.lever.co) is added as `lever:eu:` and its name.
 4. Open <http://localhost:8000>. The first jobs appear within a minute or so.
 
 Above 100 boards the crawler wants a contact address, so that site owners can reach you: set `CRAWLER_CONTACT` in `.env` to a mailbox or a public page. Other settings are explained in [`.env.example`](.env.example).
