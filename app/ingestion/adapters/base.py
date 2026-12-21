@@ -51,6 +51,10 @@ class Adapter:
         """Public page whose <title> holds the company's name, for lists that don't include it."""
         raise NotImplementedError
 
+    def fallback_link(self, key: str) -> str | None:
+        """Where a job can be opened when the link the list gives doesn't work: a pattern with {id} (see crawl.with_job_links)."""
+        return None
+
     def parse(self, payload: Any, key: str = "") -> Listing:
         """`key` is the board's name, for lists that leave out the jobs' addresses."""
         raise NotImplementedError

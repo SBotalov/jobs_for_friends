@@ -30,7 +30,7 @@ FAILURES = {
 }
 REASONS = {
     "robots": "Not allowed by robots.txt",
-    "the job pages return 404": "Job pages don't open (404)",
+    "the job pages return 404": "Job pages don't open (404), checked once a week",
     "no jobs yet": "No jobs yet, checked once a week",
 }
 

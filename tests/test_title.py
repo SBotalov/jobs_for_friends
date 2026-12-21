@@ -75,6 +75,10 @@ def test_lever_boards_on_the_eu_server_are_read_there():
     assert lever.board_page("palantir") == "https://jobs.lever.co/palantir"
 
 
+def test_ashby_jobs_fall_back_to_the_view_their_embed_loads():
+    assert ADAPTERS["ashby"].fallback_link("posthog") == "https://jobs.ashbyhq.com/posthog/{id}?embed=js"
+
+
 def test_ashby_pay_is_base_salary_only():
     n = normalize(ADAPTERS["ashby"].parse(fixture("ashby")).items[0], RATES)
     assert n.salaries and all(s.stated.period == "year" for s in n.salaries)

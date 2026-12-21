@@ -1,5 +1,6 @@
 import re
 from typing import Any
+from urllib.parse import quote
 
 from app.ingestion.adapters.base import Adapter, SchemaError, collect
 from app.ingestion.models import Listing, RawLocation, RawSalary, SourceJob
@@ -19,6 +20,11 @@ class Ashby(Adapter):
 
     def board_page(self, key: str) -> str:
         return f"https://jobs.ashbyhq.com/{key}"
+
+    def fallback_link(self, key: str) -> str | None:
+        """The job view that Ashby's embed script loads into a company's own careers page. It still opens when the company
+        has switched off its pages on jobs.ashbyhq.com, and a wrong id gives 404 there."""
+        return f"https://jobs.ashbyhq.com/{quote(key, safe='')}/{{id}}?embed=js"
 
     def parse(self, payload: Any, key: str = "") -> Listing:
         if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
