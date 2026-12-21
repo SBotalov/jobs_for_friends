@@ -1,4 +1,5 @@
 from typing import Any
+from urllib.parse import quote
 
 from app.ingestion.adapters.base import Adapter, SchemaError, collect
 from app.ingestion.models import Listing, RawLocation, SourceJob
@@ -16,6 +17,11 @@ class Greenhouse(Adapter):
 
     def board_page(self, key: str) -> str:
         return f"https://boards-api.greenhouse.io/v1/boards/{key}"
+
+    def fallback_link(self, key: str) -> str | None:
+        """Greenhouse's own application form, which shows the job too. Many companies link their jobs to their own site, and
+        some of those pages are gone. On boards.greenhouse.io robots.txt forbids /embed/, on job-boards.greenhouse.io it doesn't."""
+        return f"https://job-boards.greenhouse.io/embed/job_app?for={quote(key, safe='')}&token={{id}}"
 
     def parse(self, payload: Any, key: str = "") -> Listing:
         if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):

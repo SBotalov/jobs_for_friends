@@ -5,8 +5,10 @@ import json
 import logging
 import random
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
@@ -41,7 +43,9 @@ MAX_RETRY = timedelta(hours=6)
 GONE_AFTER = 3  # days in a row a board must be missing before its jobs expire
 # A board with no jobs at its first check rests and is looked at once a week, until it has one. Most of them are no longer
 # used, so checking them every few hours would only cost requests. Housekeeping wakes them when the week is up.
-EMPTY, EMPTY_RECHECK = "no jobs yet", timedelta(days=7)
+EMPTY, REST = "no jobs yet", timedelta(days=7)
+# So does a new board whose job pages don't open: companies switch their pages off at the job system and back on.
+DEAD_PAGES = "the job pages return 404"
 
 
 class ContactMissing(Exception):
@@ -112,8 +116,10 @@ async def crawl(pool: AsyncConnectionPool, client: PoliteClient, target: dict[st
                 await _finish(conn, target, run_id, started, outcome, counter, changes=changes, seen=changes.seen if changes else 0,
                               last_modified=fetched and fetched.last_modified)  # fmt: skip
             return outcome
+        recheck = target["status_reason"] == DEAD_PAGES  # woken after its job pages didn't open, even if it was once fine
         fetched = await client.get(adapter.listing_url(target["external_key"]), delay_ms=target["default_delay_ms"],
-                                   etag=target["http_etag"], last_modified=target["http_last_modified"],
+                                   etag=None if recheck else target["http_etag"],  # "not modified" would skip the check
+                                   last_modified=None if recheck else target["http_last_modified"],
                                    redirect_is_gone=adapter.redirect_is_gone, counter=counter)  # fmt: skip
         if fetched.status == 304:
             async with pool.connection() as conn:
@@ -124,12 +130,25 @@ async def crawl(pool: AsyncConnectionPool, client: PoliteClient, target: dict[st
             return "not_modified"
 
         payload = adapter.strip(_decode(fetched.body))
-        listing = adapter.parse(payload, target["external_key"])
+        listing = with_job_links(adapter.parse(payload, target["external_key"]), target["adapter_config"].get("job_link"))
         save_snapshot(target["source_id"], target["external_key"], payload)
         if looks_internal(target["external_key"], listing.company_name):
             raise NotForListing("an internal, referral, test or reposting board")
-        if adapter.checks_job_pages and target["last_success_at"] is None and await _links_are_dead(client, listing, counter):
-            raise NotForListing("the job pages return 404")
+        if (
+            adapter.checks_job_pages
+            and (target["last_success_at"] is None or recheck)
+            and await _links_are_dead(client, listing, counter, strict=recheck)
+        ):
+            link = None if target["adapter_config"].get("job_link") else adapter.fallback_link(target["external_key"])
+            if not link or await _links_are_dead(client, with_job_links(listing, link), counter, strict=recheck):
+                raise NotForListing(DEAD_PAGES)
+            async with pool.connection() as conn:
+                await conn.execute(
+                    "UPDATE crawl_target SET adapter_config = adapter_config || jsonb_build_object('job_link', %s::text) WHERE id = %s",
+                    (link, target["id"]),
+                )
+            target = {**target, "adapter_config": {**target["adapter_config"], "job_link": link}}
+            listing = with_job_links(listing, link)
         if target["adapter_config"].get("name_pending"):
             name = _tidy(listing.company_name) or await _board_name(client, adapter, target, counter)
             if reason := unwanted_employer(name or target["company_name"], ""):  # a board's address says little about that
@@ -233,12 +252,12 @@ async def _finish(conn: AsyncConnection, target: dict, run_id: int, started: dat
 
 async def _rest_if_empty(conn: AsyncConnection, target: dict, empty: bool) -> None:
     """After a check: a board that was empty at its first check, or at its weekly one, rests for another week. One that
-    has jobs again is checked as often as the others."""
-    resting = target["status_reason"] == EMPTY
+    has jobs again, or whose job pages open again, is checked as often as the others."""
+    resting = target["status_reason"] in (EMPTY, DEAD_PAGES)
     if empty and (target["last_success_at"] is None or resting):
         await conn.execute(
             "UPDATE crawl_target SET status = 'paused', status_reason = %s, next_crawl_at = now() + %s WHERE id = %s",
-            (EMPTY, EMPTY_RECHECK * (0.9 + 0.1 * random.random()), target["id"]),
+            (EMPTY, REST * (0.9 + 0.1 * random.random()), target["id"]),
         )
     elif resting and not empty:
         await conn.execute("UPDATE crawl_target SET status_reason = NULL WHERE id = %s", (target["id"],))
@@ -249,6 +268,8 @@ async def _failed(conn: AsyncConnection, target: dict, run_id: int, started: dat
     status, reason, wait = None, None, min(RECHECK * 2 ** (n - 1), target["min_interval"], MAX_RETRY)
     if isinstance(exc, NotForListing):
         status, reason = "paused", str(exc)
+        if reason == DEAD_PAGES:
+            wait = REST * (0.9 + 0.1 * random.random())
     elif isinstance(exc, Gone):
         wait = timedelta(hours=24)
         if target["last_success_at"] is None or target["status_reason"] == EMPTY:  # it has no jobs to close
@@ -297,14 +318,26 @@ async def _record_failure(conn: AsyncConnection, target: dict, run_id: int, star
     )
 
 
-async def _links_are_dead(client: PoliteClient, listing: Listing, counter: Counter) -> bool:
-    """Opens up to two job pages of a new board. Only a plain 'not found' on both counts: many sites refuse bots."""
+def with_job_links(listing: Listing, link: str | None) -> Listing:
+    """A board's jobs can link elsewhere than the job system says: `link` is a pattern with {id} for the job's id, kept in
+    the board's adapter_config as job_link."""
+    if not link:
+        return listing
+    jobs = [j.model_copy(update={"source_url": link.replace("{id}", quote(j.external_id, safe=""))}) for j in listing.items]
+    return replace(listing, items=jobs)
+
+
+async def _links_are_dead(client: PoliteClient, listing: Listing, counter: Counter, strict: bool = False) -> bool:
+    """Opens up to two job pages of a new board. Only a plain 'not found' on both counts: many sites refuse bots. A board
+    whose pages were found dead before (`strict`) needs one that opens."""
     for job in listing.items[:2]:
         try:
             await client.get(job.source_url, delay_ms=1000, accept="text/html", counter=counter)
         except Gone:
             continue
         except FetchError:
+            if strict:
+                continue
             return False
         return False
     return bool(listing.items)
