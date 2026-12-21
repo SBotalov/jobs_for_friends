@@ -28,7 +28,11 @@ FAILURES = {
     "robots_disallowed": "Its robots.txt doesn't allow it.",
     "gone": "It isn't there any more (404).",
 }
-REASONS = {"robots": "Not allowed by robots.txt", "the job pages return 404": "Job pages don't open (404)"}
+REASONS = {
+    "robots": "Not allowed by robots.txt",
+    "the job pages return 404": "Job pages don't open (404)",
+    "no jobs yet": "No jobs yet, checked once a week",
+}
 
 
 def span(length: timedelta) -> str:

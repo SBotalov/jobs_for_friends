@@ -7,7 +7,7 @@ import pytest
 
 from app.ingestion import crawl as C
 from app.ingestion import snapshots as saved
-from app.ingestion.housekeeping import hide_unverified
+from app.ingestion.housekeeping import hide_unverified, wake_empty_boards
 from app.ingestion.http import PoliteClient
 from app.ingestion.reconcile import apply_listing
 from app.search.documents import build
@@ -327,6 +327,69 @@ async def test_board_with_dead_job_pages_is_not_listed(pool, board):
     outcome, target = await run(pool, board, site)
     assert outcome == "gone" and target["status"] == "paused" and target["status_reason"] == "the job pages return 404"
     assert await statuses(pool) == {}
+
+
+async def test_an_agency_is_left_out_by_its_real_name(pool, board):
+    page = greenhouse((1, "Nurse"))
+    page["jobs"][0]["company_name"] = "Acme Staffing"
+    site = Site(**{BOARD: httpx.Response(200, json=page), "/jobs/1": httpx.Response(200)})
+    outcome, target = await run(pool, board, site)
+    assert (outcome, target["status"], target["status_reason"]) == ("gone", "paused", "a staffing agency")
+    assert await statuses(pool) == {}
+
+
+async def wake(pool):
+    """Lets the week of rest pass, then runs the housekeeping step that brings due boards back."""
+    await rows(pool, "UPDATE crawl_target SET next_crawl_at = now() - interval '1 minute' RETURNING id")
+    async with pool.connection() as conn:
+        return await wake_empty_boards(conn)
+
+
+def days_to_next_check(target):
+    return (target["next_crawl_at"] - datetime.now(UTC)) / timedelta(days=1)
+
+
+async def test_an_empty_board_is_checked_once_a_week_until_it_has_a_job(pool, board):
+    jobs = []
+    site = Site(**{BOARD: lambda _: httpx.Response(200, json=greenhouse(*jobs)), "/jobs/1": httpx.Response(200)})
+    outcome, target = await run(pool, board, site)
+    assert (outcome, target["status"], target["status_reason"]) == ("success", "paused", C.EMPTY)
+    assert 6.2 < days_to_next_check(target) <= 7
+    async with pool.connection() as conn:
+        assert await wake_empty_boards(conn) == 0  # the week isn't up
+    assert await wake(pool) == 1
+    outcome, target = await run(pool, board, site)  # still nothing: another week
+    assert (outcome, target["status"], target["status_reason"]) == ("success", "paused", C.EMPTY)
+    assert 6.2 < days_to_next_check(target) <= 7
+    assert await wake(pool) == 1
+    jobs.append((1, "Nurse"))
+    outcome, target = await run(pool, board, site)
+    assert (outcome, target["status"], target["status_reason"], target["active_job_count"]) == ("success", "active", None, 1)
+    assert days_to_next_check(target) <= target["min_interval"] / timedelta(days=1)  # as often as the others
+    jobs.clear()
+    outcome, target = await run(pool, board, site)  # a board that had jobs doesn't rest when it empties
+    assert (target["status"], target["status_reason"], target["active_job_count"]) == ("active", None, 0)
+
+
+async def test_an_empty_board_that_answers_not_modified_rests_again(pool, board):
+    def jobs_page(request):
+        if request.headers.get("if-none-match") == '"v1"':
+            return httpx.Response(304)
+        return httpx.Response(200, json=greenhouse(), headers={"etag": '"v1"'})
+
+    site = Site(**{BOARD: jobs_page})
+    await run(pool, board, site)
+    assert await wake(pool) == 1
+    outcome, target = await run(pool, board, site)
+    assert (outcome, target["status"], target["status_reason"]) == ("not_modified", "paused", C.EMPTY)
+    assert 6.2 < days_to_next_check(target) <= 7
+
+
+async def test_an_empty_board_that_is_deleted_counts_as_dead(pool, board):
+    await run(pool, board, Site(**{BOARD: httpx.Response(200, json=greenhouse())}))
+    assert await wake(pool) == 1
+    outcome, target = await run(pool, board, Site())
+    assert (outcome, target["status"], target["status_reason"]) == ("gone", "dead", "no such board")
 
 
 async def test_changing_the_schedule_moves_the_next_check(pool, board):

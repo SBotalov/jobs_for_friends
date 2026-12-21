@@ -18,7 +18,7 @@ from app.normalize.job import (
     normalize,
 )
 
-TARGET_COLUMNS = """t.id, t.company_id, t.source_id, t.external_key, t.endpoint_url, t.min_interval, t.http_etag,
+TARGET_COLUMNS = """t.id, t.company_id, t.source_id, t.external_key, t.endpoint_url, t.status_reason, t.min_interval, t.http_etag,
   t.http_last_modified, t.listing_hash, t.consecutive_failures, t.active_job_count, t.last_success_at, t.adapter_config,
   t.last_outcome, c.name AS company_name, s.name AS source_name, s.default_delay_ms,
   COALESCE((SELECT r.guard_tripped FROM crawl_run r WHERE r.target_id = t.id AND r.outcome IN ('success', 'partial')

@@ -42,7 +42,6 @@ class Adapter:
     legal_tier: ClassVar[str] = "t0_documented"
     delay_ms: ClassVar[int] = 1000  # between two requests to one site
     redirect_is_gone: ClassVar[bool] = False  # it answers with a redirect where others say 404
-    checks_names: ClassVar[bool] = False  # its companies were picked without knowing their names, so agencies are left out here
     checks_job_pages: ClassVar[bool] = True  # open a new board's first job pages, to see if the links work
 
     def listing_url(self, key: str) -> str:

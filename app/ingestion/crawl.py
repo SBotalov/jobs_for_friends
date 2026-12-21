@@ -39,6 +39,9 @@ LEASE = timedelta(minutes=15)
 RECHECK = timedelta(minutes=15)  # after the mass-drop guard held something back
 MAX_RETRY = timedelta(hours=6)
 GONE_AFTER = 3  # days in a row a board must be missing before its jobs expire
+# A board with no jobs at its first check rests and is looked at once a week, until it has one. Most of them are no longer
+# used, so checking them every few hours would only cost requests. Housekeeping wakes them when the week is up.
+EMPTY, EMPTY_RECHECK = "no jobs yet", timedelta(days=7)
 
 
 class ContactMissing(Exception):
@@ -116,6 +119,7 @@ async def crawl(pool: AsyncConnectionPool, client: PoliteClient, target: dict[st
             async with pool.connection() as conn:
                 await set_hidden(conn, [target["id"]], False, run_id)
                 await _finish(conn, target, run_id, started, "not_modified", counter)
+                await _rest_if_empty(conn, target, empty=not target["active_job_count"])
             log.info("%s not modified", key)
             return "not_modified"
 
@@ -128,7 +132,7 @@ async def crawl(pool: AsyncConnectionPool, client: PoliteClient, target: dict[st
             raise NotForListing("the job pages return 404")
         if target["adapter_config"].get("name_pending"):
             name = _tidy(listing.company_name) or await _board_name(client, adapter, target, counter)
-            if adapter.checks_names and (reason := unwanted_employer(name or target["company_name"], "")):
+            if reason := unwanted_employer(name or target["company_name"], ""):  # a board's address says little about that
                 raise NotForListing(reason)
             async with pool.connection() as conn:
                 target = await _set_name(conn, target, name)
@@ -153,6 +157,7 @@ async def store(pool: AsyncConnectionPool, target: dict, listing: Listing, rates
             await note_updates(conn, target["id"], listing.items)
             await _finish(conn, target, run_id, started, "success", counter, etag=etag, last_modified=last_modified,
                           seen=len(listing.items))  # fmt: skip
+            await _rest_if_empty(conn, target, empty=listing.complete and not listing.items)
             return "success"
         ch = await apply_listing(conn, target, listing, rates, run_id, confirmed=target["guard_tripped"])
         await record_failures(conn, target["id"], listing, run_id)
@@ -161,12 +166,7 @@ async def store(pool: AsyncConnectionPool, target: dict, listing: Listing, rates
             etag = last_modified = None
         await _finish(conn, target, run_id, started, outcome, counter, etag=etag, last_modified=last_modified, changes=ch,
                       seen=ch.seen, complete=listing.complete)  # fmt: skip
-        empty_first_crawl = target["last_success_at"] is None and not listing.items and listing.complete
-        if empty_first_crawl:
-            await conn.execute(
-                "UPDATE crawl_target SET status = 'paused', status_reason = 'no jobs on first check' WHERE id = %s",
-                (target["id"],),
-            )
+        await _rest_if_empty(conn, target, empty=listing.complete and not listing.items)
     log.info("%s:%s %s seen=%d new=%d updated=%d expired=%d failed=%d%s", target["source_id"], target["external_key"], outcome,
              ch.seen, ch.new, ch.updated, ch.expired, ch.failed, " GUARD" if ch.guard_tripped else "")  # fmt: skip
     return outcome
@@ -231,6 +231,19 @@ async def _finish(conn: AsyncConnection, target: dict, run_id: int, started: dat
     )  # fmt: skip
 
 
+async def _rest_if_empty(conn: AsyncConnection, target: dict, empty: bool) -> None:
+    """After a check: a board that was empty at its first check, or at its weekly one, rests for another week. One that
+    has jobs again is checked as often as the others."""
+    resting = target["status_reason"] == EMPTY
+    if empty and (target["last_success_at"] is None or resting):
+        await conn.execute(
+            "UPDATE crawl_target SET status = 'paused', status_reason = %s, next_crawl_at = now() + %s WHERE id = %s",
+            (EMPTY, EMPTY_RECHECK * (0.9 + 0.1 * random.random()), target["id"]),
+        )
+    elif resting and not empty:
+        await conn.execute("UPDATE crawl_target SET status_reason = NULL WHERE id = %s", (target["id"],))
+
+
 async def _failed(conn: AsyncConnection, target: dict, run_id: int, started: datetime, counter: Counter, exc: FetchError) -> None:
     n = target["consecutive_failures"] + 1
     status, reason, wait = None, None, min(RECHECK * 2 ** (n - 1), target["min_interval"], MAX_RETRY)
@@ -238,7 +251,7 @@ async def _failed(conn: AsyncConnection, target: dict, run_id: int, started: dat
         status, reason = "paused", str(exc)
     elif isinstance(exc, Gone):
         wait = timedelta(hours=24)
-        if target["last_success_at"] is None:
+        if target["last_success_at"] is None or target["status_reason"] == EMPTY:  # it has no jobs to close
             status, reason = "dead", "no such board"
         elif n >= GONE_AFTER:
             rows = await (await conn.execute(

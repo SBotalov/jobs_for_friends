@@ -116,6 +116,7 @@ The `offsite` container encrypts each daily backup and attaches it to a release 
 | `migrations` | Database schema |
 
 - Each board is checked about every 6 hours. A job closes only when a complete list no longer contains it. If most of a board disappears at once, a second check must confirm it.
+- A board with no jobs at its first check is checked once a week instead, until it has a job; then it's checked as often as the others. A board that empties later stays on the normal schedule. The Admin tab counts these boards under **Switched off** as "No jobs yet, checked once a week".
 - If a board can't be checked for 22 hours, its jobs are hidden. After a long break, jobs reappear as their boards are checked again.
 - **Workable** is one public file with the jobs of all its customers (`app/ingestion/feed.py`). It may be downloaded once an hour. It's saved compressed, read by a separate process that drops the descriptions, and then deleted. Each company in it is compared and closed like a board of its own.
 - **BambooHR** has no documented list for outsiders. The app reads the one behind each company's public careers page (`app/ingestion/adapters/bamboohr.py`). Read [BambooHR's terms](https://www.bamboohr.com/legal/terms-of-service) and decide for yourself before you add companies: they forbid copying content from the service with robots, address customers, and don't mention careers pages. `./dev aggctl source bamboohr off` stops everything.
@@ -134,6 +135,7 @@ The `offsite` container encrypts each daily backup and attaches it to a release 
 - **New** means that we first saw the job after the last look or the last message, whatever date the employer gave it. What a newly added board already had doesn't count, unless it was posted in the two days before. Another opening of a role is new only for searches whose place had none before.
 - **Alerts** come once a day per search, at the time of day it was turned on, and only if there is something new. Jobs that the person marked are left out. If Telegram or the search is down, the message comes later and nothing is lost. If someone blocks the bot, their alerts turn off and **My searches** says so.
 - Boards for staff referrals, internal moves and tests are skipped, and so are new boards whose job pages return 404.
+- Staffing agencies are left out at the first check, by the company's name (`app/catalog/companies.py`). The rule can be wrong in both directions. `./dev aggctl status` shows how many.
 
 Comments such as "02 §4" or "ADR-0015" point to design documents that aren't in this repository.
 

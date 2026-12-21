@@ -19,7 +19,6 @@ class BambooHR(Adapter):
     legal_tier = "t2_undocumented"
     delay_ms = 2000
     redirect_is_gone = True  # an unknown company leads to bamboohr.com, a closed job to the careers page
-    checks_names = True
     checks_job_pages = False  # they are on the same site as the list
 
     def listing_url(self, key: str) -> str:

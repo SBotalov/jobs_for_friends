@@ -7,6 +7,7 @@ from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
 
 from app.accounts import delete_expired_sessions
+from app.ingestion.crawl import EMPTY
 from app.ingestion.reconcile import set_hidden
 
 log = logging.getLogger(__name__)
@@ -36,6 +37,16 @@ async def hide_unverified(conn: AsyncConnection) -> int:
     return await set_hidden(conn, [r["id"] for r in rows], True) if rows else 0
 
 
+async def wake_empty_boards(conn: AsyncConnection) -> int:
+    """Empty boards whose week of rest is up go back in the queue. A check that still finds nothing puts them back to rest."""
+    cur = await conn.execute(
+        """UPDATE crawl_target SET status = 'active', next_crawl_at = now()
+           WHERE status = 'paused' AND status_reason = %s AND next_crawl_at <= now()""",
+        (EMPTY,),
+    )
+    return cur.rowcount
+
+
 async def delete_old(conn: AsyncConnection) -> int:
     cur = await conn.execute(
         "DELETE FROM job_posting WHERE status IN ('expired', 'removed') AND expired_at < now() - %s", (KEEP_EXPIRED,)
@@ -60,5 +71,7 @@ async def run(pool: AsyncConnectionPool) -> None:
     async with pool.connection() as conn:
         deleted = await delete_old(conn)
         await delete_expired_sessions(conn)
-    if hidden or deleted:
-        log.info("housekeeping: hidden=%d deleted=%d", hidden, deleted)
+    async with pool.connection() as conn:
+        woken = await wake_empty_boards(conn)
+    if hidden or deleted or woken:
+        log.info("housekeeping: hidden=%d deleted=%d empty boards due=%d", hidden, deleted, woken)
