@@ -210,6 +210,52 @@ async def test_never_two_downloads_within_the_hour(pool, feed, folder):
     assert await check(pool, feed, site) == "success" and site.downloads == 2
 
 
+class CutOff(httpx.AsyncByteStream):
+    """A download that ends early, as Workable's does when it takes longer than a minute."""
+
+    async def __aiter__(self):
+        yield b"half of the file"
+        raise httpx.RemoteProtocolError("peer closed connection without sending complete message body")
+
+
+async def minutes_to_next_try(pool):
+    sql = "SELECT extract(epoch FROM next_crawl_at - now())::float / 60 AS m FROM crawl_target WHERE company_id IS NULL"
+    return (await rows(pool, sql))[0]["m"]
+
+
+async def test_a_broken_download_is_tried_again_when_the_hour_is_up(pool, feed, folder):
+    def broken(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /admin")
+        return httpx.Response(200, stream=CutOff(), headers={"content-encoding": "gzip"})
+
+    for _ in range(4):  # the wait doesn't grow
+        assert await check(pool, feed, broken) == "network_error"
+        assert 60 < await minutes_to_next_try(pool) < 65
+        await an_hour_later(pool, folder)
+    assert await check(pool, feed, Site(row("A1"))) == "success"
+
+
+async def test_a_try_within_the_hour_waits_for_the_rest_of_it(pool, feed, folder):
+    async with pool.connection() as conn:
+        await conn.execute(
+            """INSERT INTO crawl_host (host, next_allowed_at) VALUES ('www.workable.com', now() + interval '40 min')
+               ON CONFLICT (host) DO UPDATE SET next_allowed_at = EXCLUDED.next_allowed_at"""
+        )
+    assert await check(pool, feed, Site(row("A1"))) == "rate_limited"
+    assert 40 < await minutes_to_next_try(pool) < 45
+
+
+async def test_a_longer_break_that_workable_asks_for_is_kept(pool, feed, folder):
+    def busy(request):
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /admin")
+        return httpx.Response(429, headers={"retry-after": "10800"})
+
+    assert await check(pool, feed, busy) == "rate_limited"
+    assert 180 < await minutes_to_next_try(pool) < 185
+
+
 async def test_an_unchanged_file_verifies_every_employer(pool, feed, folder):
     site = Site(row("A1"), row("B1", "Globex"))
     await check(pool, feed, site)

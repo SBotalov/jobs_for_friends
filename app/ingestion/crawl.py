@@ -266,6 +266,8 @@ async def _rest_if_empty(conn: AsyncConnection, target: dict, empty: bool) -> No
 async def _failed(conn: AsyncConnection, target: dict, run_id: int, started: datetime, counter: Counter, exc: FetchError) -> None:
     n = target["consecutive_failures"] + 1
     status, reason, wait = None, None, min(RECHECK * 2 ** (n - 1), target["min_interval"], MAX_RETRY)
+    if ADAPTERS[target["source_id"]].is_feed:
+        wait = await feed.until_next_download(conn, target["source_id"])
     if isinstance(exc, NotForListing):
         status, reason = "paused", str(exc)
         if reason == DEAD_PAGES:
