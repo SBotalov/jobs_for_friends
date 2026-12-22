@@ -15,6 +15,7 @@ from dataclasses import asdict
 from datetime import timedelta
 from pathlib import Path
 from time import time
+from urllib.parse import urlsplit
 
 from psycopg import AsyncConnection
 from psycopg_pool import AsyncConnectionPool
@@ -31,6 +32,7 @@ from app.normalize.job import Rates
 log = logging.getLogger(__name__)
 
 GAP = timedelta(hours=1)  # Workable answers 429 to a second download within the hour
+MARGIN = timedelta(minutes=2)  # on top of GAP before the next try, so that it isn't a few seconds early
 LEASE = timedelta(hours=2)  # the first load takes a while
 MIN_SHARE = 0.5  # a file with less than half of the jobs we know isn't believed
 
@@ -57,6 +59,18 @@ async def sync(pool: AsyncConnectionPool, client: PoliteClient, target: dict, ra
                 await _verified(conn, [r["id"] for r in await cur.fetchall()], run_id)
             return None, fetched
     return await _apply(pool, adapter, target, rows, rates, run_id), fetched
+
+
+async def until_next_download(conn: AsyncConnection, source_id: str) -> timedelta:
+    """How long to wait after a download that failed: until the source may be asked again, however often it has failed.
+    Asking earlier only runs into our own limit."""
+    host = urlsplit(ADAPTERS[source_id].listing_url("")).hostname
+    cur = await conn.execute(
+        """SELECT GREATEST(next_allowed_at, COALESCE(backoff_until, now()), now()) - now() AS wait FROM crawl_host
+           WHERE host = %s""", (host,)
+    )  # fmt: skip
+    row = await cur.fetchone()
+    return (row["wait"] if row else GAP) + MARGIN
 
 
 async def _download(client: PoliteClient, adapter: Adapter, target: dict, rows: Path, counter: Counter) -> Fetched:
