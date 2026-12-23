@@ -51,6 +51,10 @@ class Adapter:
         """Public page whose <title> holds the company's name, for lists that don't include it."""
         raise NotImplementedError
 
+    def name_page(self, key: str, listing: Listing) -> str | None:
+        """Where to read the company's name at the first check. None: it can't be told yet, so ask again next time."""
+        return self.board_page(key)
+
     def fallback_link(self, key: str) -> str | None:
         """Where a job can be opened when the link the list gives doesn't work: a pattern with {id} (see crawl.with_job_links)."""
         return None
