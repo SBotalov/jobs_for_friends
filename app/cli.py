@@ -31,6 +31,7 @@ SOURCES = {  # public job-board APIs and feeds, and what their owners say about 
     "lever": ("Lever", "https://github.com/lever/postings-api"),
     "ashby": ("Ashby", "https://developers.ashbyhq.com/docs/public-job-posting-api"),
     "bamboohr": ("BambooHR", "https://www.bamboohr.com/legal/terms-of-service"),  # not documented; see the adapter
+    "rippling": ("Rippling", "https://www.rippling.com/legal"),  # not documented; see the adapter
     "workable": ("Workable", "https://help.workable.com/hc/en-us/articles/4420464031767"),
 }
 

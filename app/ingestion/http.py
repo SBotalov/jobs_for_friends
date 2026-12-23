@@ -24,9 +24,9 @@ ROBOTS_RETRY = timedelta(hours=1)
 MAX_BACKOFF = timedelta(hours=6)
 RETRY_DELAYS = (2, 8)
 
-# Systems where every company has an address of its own. All of them share one pace and one break after a refusal;
-# otherwise we would ask the vendor for as many pages at once as it has customers. Domain -> milliseconds per request.
-VENDORS = {"bamboohr.com": 2000}
+# Systems whose companies all share one pace and one break after a refusal. Where every company has an address of its own
+# (BambooHR), we would otherwise ask the vendor for as many pages at once as it has customers. Domain -> milliseconds per request.
+VENDORS = {"bamboohr.com": 2000, "rippling.com": 2000}
 
 
 def vendor_of(host: str) -> str | None:

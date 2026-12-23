@@ -149,8 +149,9 @@ async def crawl(pool: AsyncConnectionPool, client: PoliteClient, target: dict[st
                 )
             target = {**target, "adapter_config": {**target["adapter_config"], "job_link": link}}
             listing = with_job_links(listing, link)
-        if target["adapter_config"].get("name_pending"):
-            name = _tidy(listing.company_name) or await _board_name(client, adapter, target, counter)
+        name_page = adapter.name_page(target["external_key"], listing) if target["adapter_config"].get("name_pending") else None
+        if name_page:
+            name = _tidy(listing.company_name) or await _board_name(client, name_page, target, counter)
             if reason := unwanted_employer(name or target["company_name"], ""):  # a board's address says little about that
                 raise NotForListing(reason)
             async with pool.connection() as conn:
@@ -348,9 +349,9 @@ async def _links_are_dead(client: PoliteClient, listing: Listing, counter: Count
 # --- company name, read once ---------------------------------------------------------------------------
 
 
-async def _board_name(client: PoliteClient, adapter, target: dict, counter: Counter) -> str | None:
+async def _board_name(client: PoliteClient, url: str, target: dict, counter: Counter) -> str | None:
     try:
-        page = await client.get(adapter.board_page(target["external_key"]), delay_ms=1000, accept="text/html,application/json",
+        page = await client.get(url, delay_ms=1000, accept="text/html,application/json",
                                 counter=counter)  # fmt: skip
     except FetchError as exc:
         log.info("no name for %s: %s", target["external_key"], exc)
@@ -361,7 +362,8 @@ async def _board_name(client: PoliteClient, adapter, target: dict, counter: Coun
 def parse_board_name(text: str) -> str | None:
     if text.startswith("{"):
         data = json.loads(text)
-        return _tidy(data.get("name") or (data.get("result") or {}).get("name"))  # Greenhouse, BambooHR
+        return _tidy(data.get("companyName") or data.get("name") or (data.get("result") or {}).get("name"))
+        # Rippling (where "name" is a job's title), Greenhouse, BambooHR
     m = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
     return _tidy(html.unescape(m[1])) if m else None
 

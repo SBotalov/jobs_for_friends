@@ -1,10 +1,10 @@
 # Jobs for friends
 
-A simple, fast search over open jobs from public company job boards: Greenhouse, Lever, Ashby, BambooHR and Workable. It looks like the 90s on purpose.
+A simple, fast search over open jobs from public company job boards: Greenhouse, Lever, Ashby, BambooHR, Rippling and Workable. It looks like the 90s on purpose.
 
 - **Link-only.** Each row shows the facts a board's job list states (title, company, place, level, pay) and links to the original posting. Job descriptions are never stored or shown.
 - **Nothing is guessed.** Facts a source doesn't state are left out.
-- **Polite.** The crawler follows robots.txt, sends at most one request per second to a site (BambooHR: one every two seconds for all its companies together), and says who it is.
+- **Polite.** The crawler follows robots.txt, sends at most one request per second to a site (BambooHR and Rippling: one every two seconds for all their companies together), and says who it is.
 - **Fresh.** Every board is checked every 6 hours, and closed jobs disappear.
 - **My jobs.** Signed-in people can save jobs, mark them as applied and hide them, on all their devices.
 - **My searches.** They can save searches, see what is new in each, and get new jobs from a Telegram bot once a day.
@@ -122,6 +122,9 @@ The `offsite` container encrypts each daily backup and attaches it to a release 
 - **BambooHR** has no documented list for outsiders. The app reads the one behind each company's public careers page (`app/ingestion/adapters/bamboohr.py`). Read [BambooHR's terms](https://www.bamboohr.com/legal/terms-of-service) and decide for yourself before you add companies: they forbid copying content from the service with robots, address customers, and don't mention careers pages. `./dev aggctl source bamboohr off` stops everything.
   - Every company has its own address there, so all of them share one pace, and a refusal by one is a break for all (`VENDORS` in `app/ingestion/http.py`). With checks every 6 hours there is room for about 8,000 companies.
   - It gives no posting dates. What a company already had when it was added shows no date and comes last under **Newest**; later jobs show the day they were found.
+- **Rippling** has no documented list either. The app reads the one behind the careers pages on ats.rippling.com (`app/ingestion/adapters/rippling.py`), at the same slow pace and with the same shared break after a refusal. Rippling's site doesn't show its terms to programs, so read them yourself before you add companies. `./dev aggctl source rippling off` stops everything.
+  - The careers pages turn programs away, so the app doesn't check whether job links open. The company's name comes from the details of one job, so a board without jobs keeps a name guessed from its address.
+  - It gives no posting dates, like BambooHR. With checks every 6 hours there is room for about 10,000 companies.
 - Every country belongs to a geo zone; the map is in `app/normalize/gazetteer.py`.
 - A job that names no city or country gets the location "Remote", unless its source says hybrid or on site.
 - Other facts the source doesn't state are left out, never guessed. Filtering by level, workplace or type leaves out jobs that don't state it.
